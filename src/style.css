@@ -442,22 +442,8 @@ body[data-page='game'] #screen { min-height: 0; }
   border-bottom: 1px solid #56747f;
   color: #26384b;
 }
-.game-status > div:first-child, .passenger-progress { display: flex; align-items: center; gap: 5px; }
-.status-label, .passenger-progress > span { color: #41596a; font-size: .73rem; font-weight: 850; }
-.next-color {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 7px;
-  border-radius: 20px;
-  background: var(--light);
-  color: var(--ink);
-  font-size: .82rem;
-  white-space: nowrap;
-}
-.next-color i { width: 9px; height: 9px; border-radius: 50%; }
-.all-aboard { background: #d7f2de; color: #256347; }
-.passenger-progress { justify-content: flex-end; gap: 2px 5px; white-space: nowrap; }
+.passenger-progress { display: flex; align-items: center; justify-content: flex-end; gap: 2px 5px; white-space: nowrap; }
+.passenger-progress > span { color: #41596a; font-size: .73rem; font-weight: 850; }
 .passenger-progress strong { color: #385783; font-weight: 950; }
 .passenger-progress strong span { font-size: .74rem; }
 .passenger-progress .mini-progress { width: 38px; height: 5px; background: #c2d7d2; }
@@ -782,7 +768,6 @@ dialog::backdrop { background: #3327548c; backdrop-filter: blur(4px); }
 @media (max-width: 390px) {
   .passenger-progress .mini-progress { display: none; }
   .game-status { padding-inline: 7px; }
-  .game-status > div:first-child { gap: 3px; }
 }
 @media (max-width: 340px) {
   .profile-button > span:not(.avatar) { display: none; }
@@ -796,3 +781,61 @@ dialog::backdrop { background: #3327548c; backdrop-filter: blur(4px); }
   .home-copy h1 { font-size: 3.56rem; }
   .hero { max-height: 255px; }
 }
+
+.board > div { position: absolute; inset: 0; }
+.coin-purse {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 33px;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 12px;
+  border: 1px solid #dfc68a;
+  color: #654322;
+  background: #fff0bf;
+  font-weight: 950;
+}
+.coin-purse .icon, .coin-reward .icon, .garage-balance .icon { color: #8b5a16; fill: #f5cf77; }
+.bay-occupancy { color: #344f54; font-size: .77rem; font-weight: 900; white-space: nowrap; }
+.bay-lock {
+  display: flex;
+  position: absolute;
+  z-index: 1;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 1px;
+  width: 40px;
+  min-height: 42px;
+  padding: 2px 0;
+  border: 1px solid #aa9a76;
+  border-radius: 9px;
+  font-size: .67rem;
+  font-weight: 950;
+  color: #fff0cb;
+  background: #2c3b4be6;
+}
+.coin-reward {
+  text-align: center;
+  margin: 14px auto 0;
+  font-weight: 950;
+  color: #7c501c;
+}
+.garage-balance, .garage-list li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid #e2dacd;
+  padding: 9px 10px;
+  border-radius: 11px;
+}
+.garage-balance { background: #fff2c9; margin-top: 16px; }
+.garage-balance span, .garage-list strong { margin-left: auto; font-size: .79rem; font-weight: 900; }
+.garage-list { list-style: none; display: grid; gap: 6px; padding: 0; margin: 9px 0 0; }
+.garage-list li .icon { color: #835d33; }
+.game-status .passenger-progress { margin-left: auto; }
+.button.primary:disabled { opacity: .53; box-shadow: none; }
+.garage-shortfall { text-align: center; color: #745331; font-weight: 850; font-size: .88rem; }

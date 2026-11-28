@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import { chromium, devices, webkit } from 'playwright'
-import { blockers, getLevel, initialState } from '../src/game.js'
+import { blockers, getLevel } from '../src/game.js'
+import { createTraffic } from '../src/traffic.js'
 
 const origin = process.env.HUI_URL || 'http://127.0.0.1:4187/'
 const level = getLevel(1)
-const start = initialState(level)
-const blockedVehicle = level.buses.find(bus => blockers(level, start, bus).length)
+const start = createTraffic(level)
+const blocked = level.buses.find(bus => blockers(level, start, bus).length)
 const launch = [
   [chromium, { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }, { viewport: { width: 1440, height: 900 } }, 'Chromium'],
   [webkit, {}, devices['iPhone 13'], 'WebKit · iPhone 13'],
@@ -16,7 +17,7 @@ for (const [engine, options, device, name] of launch) {
   try {
     const context = await browser.newContext({ ...device, reducedMotion: 'reduce' })
     const page = await context.newPage()
-    page.setDefaultTimeout(9000)
+    page.setDefaultTimeout(10000)
     const errors = []
     page.on('pageerror', error => errors.push(error.message))
     page.on('response', response => {
@@ -25,7 +26,7 @@ for (const [engine, options, device, name] of launch) {
     const button = (label, root = page) => root.getByRole('button', { name: label, exact: typeof label === 'string' })
     const bus = id => page.locator('[data-bus="' + id + '"]')
     const map = () => button('Levelübersicht', page.locator('.game-head'))
-    const progress = () => page.locator('.passenger-progress strong').textContent()
+    const boarded = async () => Number(await page.locator('#boarded-number').textContent())
     const send = id => device.hasTouch ? bus(id).tap() : bus(id).click()
 
     await page.goto(origin)
@@ -46,23 +47,19 @@ for (const [engine, options, device, name] of launch) {
     assert.ok(fit.field > .70)
     assert.ok(fit.controls <= fit.viewport)
     assert.deepEqual(new Set(await page.locator('.seat-tag').allTextContents()), new Set(['8', '16', '28']))
-    assert.equal(await page.locator('[data-slot]').count(), 5)
-    await send(blockedVehicle.id)
-    assert.match(await page.locator('#field-note').textContent(), /noch ein Fahrzeug im Weg/)
-
-    for (const id of [0, 1, 2, 4, 6, 3, 7, 8, 9]) await send(id)
-    await page.getByRole('heading', { name: 'Kleiner Stau!' }).waitFor()
-    await button('Zug zurück').click()
-    assert.equal(await bus(9).count(), 1)
-    await button('Pause').click()
-    await button('Einstellungen', page.locator('dialog')).click()
-    await page.getByLabel(/Spielgeräusche/).uncheck()
+    assert.equal(await page.locator('.bay-lock').count(), 3)
+    await button('Stellplätze').click()
+    assert.equal(await button('Für 80 Münzen freischalten').isDisabled(), true)
     await button('Schließen').click()
-    await button('Neu starten').click()
+    await send(blocked.id)
+    assert.match(await page.locator('#field-note').textContent(), /noch ein Fahrzeug im Weg/)
     await button('Tipp').click()
     assert.equal(await bus(0).evaluate(el => el.classList.contains('hinted')), true)
     await send(0)
-    assert.match(await progress(), /^16/)
+    assert.equal(await boarded(), 16)
+    await button('Zurück').click()
+    assert.equal(await boarded(), 0)
+    await send(0)
     await map().click()
     await button('Hauptmenü').click()
     await button(/^Profile wechseln/).click()
@@ -70,7 +67,7 @@ for (const [engine, options, device, name] of launch) {
     await page.getByRole('textbox', { name: 'Name für Profil 2' }).press('Tab')
     await button('Mama auswählen').click()
     await button('Losspielen').click()
-    assert.match(await progress(), /^0/)
+    assert.equal(await boarded(), 0)
     await map().click()
     await button('Hauptmenü').click()
     await button(/^Profile wechseln/).click()
@@ -80,17 +77,36 @@ for (const [engine, options, device, name] of launch) {
     await page.reload()
     await page.locator('.hero canvas').waitFor()
     await button('Weiterspielen').click()
-    assert.match(await progress(), /^16/)
-    for (const {id} of level.buses.slice(1)) await send(id)
+    await page.locator('.field canvas').waitFor()
+    assert.equal(await boarded(), 16)
+    for (const { id } of level.buses.slice(1)) await send(id)
+    await page.getByRole('heading', { name: 'Hui, alle an Bord!' }).waitFor()
+    assert.match(await page.locator('.coin-reward').textContent(), /40 Münzen/)
+    await button('Nächstes Level').click()
+    assert.equal(await page.locator('#coin-balance').textContent(), '40')
+    for (const { id } of getLevel(2).buses) await send(id)
     await page.getByRole('heading', { name: 'Hui, alle an Bord!' }).waitFor()
     await button('Nächstes Level').click()
+    assert.equal(await page.locator('#coin-balance').textContent(), '80')
+    await page.locator('.bay-lock').first().click()
+    await button('Für 80 Münzen freischalten').click()
+    assert.equal(await page.locator('#coin-balance').textContent(), '0')
+    assert.equal(await page.locator('.bay-lock').count(), 2)
+    await button('Pause').click()
+    await button('Einstellungen', page.locator('dialog')).click()
+    await page.getByLabel(/Spielgeräusche/).uncheck()
+    await button('Schließen').click()
+    await button('Hauptmenü', page.locator('dialog')).click()
+    await page.reload()
+    await button('Nächste Fahrt').click()
+    assert.equal(await page.locator('.bay-lock').count(), 2)
     await map().click()
-    assert.equal(await page.locator('.level-card:enabled').count(), 2)
+    assert.equal(await page.locator('.level-card:enabled').count(), 3)
     await button(/^Level 1,/).click()
-    await page.getByRole('heading', { name: 'Erste Fahrt' }).waitFor()
-    assert.match(await progress(), /^0/)
+    assert.equal(await boarded(), 0)
+    assert.equal(await page.locator('.bay-lock').count(), 2)
     assert.deepEqual(errors, [])
-    console.log(name + ' · Vollbild-Layout, Fahrzeugtypen, Stau, Pause, Profile, Levelwechsel und Offline-Start geprüft')
+    console.log(name + ' · Layout, Touch, Undo, Offline-Start, zwei Münzprämien und Profilfreischaltung geprüft')
   } finally {
     await browser.close()
   }

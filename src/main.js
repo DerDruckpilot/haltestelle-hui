@@ -1,18 +1,19 @@
 import {
   ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bus, Check, ChevronDown, ChevronLeft, ChevronRight,
-  Circle, Cloud, Diamond, Flower2, Grid2X2, Heart, House, Lightbulb, Lock,
+  Circle, Cloud, Coins, Diamond, Flower2, Grid2X2, Heart, House, Lightbulb, Lock,
   Map as MapIcon, Music2, Pause, Play, RotateCcw, Settings2, Smartphone, Sparkles,
   Star, Sun, Triangle, Undo2, Users, Volume2, X, Zap, Wind,
 } from 'lucide'
-import { COLORS, CURRENT_LAYOUT, DIRECTIONS, DISTRICTS, findHint, getLevel, initialState, LEVELS, move, remaining, restore, VEHICLES } from './game.js'
-import { AVATARS, cleared, nextLevel, readData, writeData } from './storage.js'
+import { COLORS, CURRENT_LAYOUT, DIRECTIONS, DISTRICTS, getLevel, LEVELS, remaining, VEHICLES } from './game.js'
+import { AVATARS, balance, buyPlace, cleared, nextLevel, placesFor, readData, writeData } from './storage.js'
+import { LEVEL_COINS, PLACE_PRICES, START_PLACES, copyTraffic, createTraffic, dispatch, freeBay, loadTraffic, serializeTraffic, settleTraffic, tickTraffic, trafficHint } from './traffic.js'
 import { Sound } from './sound.js'
 import './style.css'
 
 const icons = {
   bus: Bus, play: Play, map: MapIcon, star: Star, cloud: Cloud, zap: Zap, settings: Settings2,
   chevron: ChevronDown, left: ChevronLeft, right: ChevronRight, pause: Pause, close: X,
-  lock: Lock, check: Check, 'flower-2': Flower2, sun: Sun, sparkles: Sparkles, heart: Heart,
+  lock: Lock, check: Check, coins: Coins, 'flower-2': Flower2, sun: Sun, sparkles: Sparkles, heart: Heart,
   diamond: Diamond, circle: Circle, users: Users, help: Lightbulb, undo: Undo2,
   reset: RotateCcw, home: House, volume: Volume2, music: Music2, wind: Wind, phone: Smartphone,
   grid: Grid2X2, 0: ArrowUp, 1: ArrowRight, 2: ArrowDown, 3: ArrowLeft,
@@ -49,6 +50,10 @@ let settingsReturn
 let renderId = 0
 let noticeTimer
 let focusBeforeDialog
+let gameFrame
+let lastTick = 0
+let lastSave = 0
+let lastBoardSound = 0
 
 function save() {
   if (!writeData(data)) notice('Der Browser konnte den Fortschritt gerade nicht speichern.')
@@ -96,7 +101,7 @@ function home() {
   const player = profile()
   const count = cleared(player)
   const active = player.run
-  const label = active?.moves.length ? 'Weiterspielen' : count > 0 ? 'Nächste Fahrt' : 'Losspielen'
+  const label = active && (active.undo.length || active.traffic.boarded) ? 'Weiterspielen' : count > 0 ? 'Nächste Fahrt' : 'Losspielen'
   return header() + '<main class="home-stage"><article class="home-copy">' +
     '<div class="game-kind"><span></span> DEIN 3D-BUS-PUZZLE</div>' +
     '<h1>Haltestelle<br><em>Hui<span>!</span></em>' + icon('sparkles', 45, 'title-sparkle') + '</h1>' +
@@ -112,6 +117,7 @@ function home() {
     '<div id="world" class="world hero-world"></div><div class="hero-location">' + icon('flower-2', 16) +
     '<span>Blumenpark</span></div></div></main>' +
     '<footer class="home-footer"><button type="button" data-action="install">' + icon('phone', 16) + ' Auf dem iPhone installieren</button>' +
+    '<button type="button" data-action="bays">' + icon('coins', 16) + ' Stellplätze</button>' +
     '<button type="button" data-action="rules">' + icon('help', 16) + ' So geht’s</button></footer>'
 }
 
@@ -142,16 +148,22 @@ function gameScreen() {
     '<header class="game-head">' + iconControl('game-levels', 'Levelübersicht', 'grid') +
     '<div class="game-heading"><p>' + icon(district.icon, 14) + ' Level ' + round.level.id + ' · ' + district.name + '</p>' +
     '<h1>' + round.level.name + '</h1></div>' + iconControl('pause', 'Pause', 'pause') + '</header>' +
-    '<div id="game-status" class="game-status"></div>' +
+    '<div id="game-status" class="game-status"><button class="coin-purse" type="button" data-action="bays" aria-label="Stellplätze">' +
+    icon('coins', 16) + '<strong id="coin-balance"></strong></button><span class="bay-occupancy"></span>' +
+    '<div class="passenger-progress"><strong><b id="boarded-number"></b><span> / ' + round.level.queue.length +
+    '</span></strong><span>eingestiegen</span><div class="mini-progress" aria-hidden="true"><i></i></div></div></div>' +
     '<section class="field" aria-label="3D-Busbahnhof">' +
     '<div id="world" class="world"></div><div class="field-legend"><span>Fahrgastring</span><span>Bahnsteige</span></div>' +
-    '<div id="board" class="board" aria-label="Fahrzeuge und freie Bahnsteige"></div></section>' +
+    '<div id="board" class="board" aria-label="Fahrzeuge und Stellplätze"><div id="vehicle-targets"></div><div id="bay-targets"></div></div></section>' +
     '<div class="game-foot"><div id="field-note" class="field-note" role="status"></div>' +
     '<div class="tools"><button data-action="undo" type="button" class="tool">' + icon('undo', 20) + '<span>Zurück</span></button>' +
     '<button data-action="hint" type="button" class="tool hint-tool">' + icon('help', 20) + '<span>Tipp</span></button></div></div></main>'
 }
 
 function mount(nextPage) {
+  if (page === 'game' && nextPage !== 'game') persistRound()
+  cancelAnimationFrame(gameFrame)
+  lastTick = 0
   page = nextPage
   const id = ++renderId
   world?.destroy()
@@ -163,7 +175,10 @@ function mount(nextPage) {
     window.scrollTo(0, 0)
     return
   }
-  if (page === 'game') updateGame()
+  if (page === 'game') {
+    updateGame()
+    gameFrame = requestAnimationFrame(stepGame)
+  }
   const host = document.querySelector('#world')
   import('./world.js').then(async ({ loadModels, World }) => {
     const models = await loadModels()
@@ -175,54 +190,66 @@ function mount(nextPage) {
       showSymbols: profile().settings.symbols,
       onFrame: view => { if (page === 'game') positionBoard(view) },
     })
-    if (modal) world.setPaused(true)
   }).catch(() => {
     if (id !== renderId) return
     host.classList.add('graphics-lost')
     if (page === 'home') host.insertAdjacentHTML('beforeend', '<div class="hero-fallback">' + icon('bus', 165) + '</div>')
+    else round.fallback = true
   })
 }
 
 function gameText() {
   if (feedback) return feedback
-  if (round.level.id === 1 && !round.moves.length) return 'Finde ein korallfarbenes Fahrzeug mit freier Ausfahrt.'
+  if (round.state.boarding.length) return 'Fahrgäste gehen zu ihren Fahrzeugen.'
+  if (round.level.id === 1 && !round.history.length) return 'Fahrgäste steigen passend zur Farbe ein.'
   return 'Dachpfeile zeigen die Ausfahrt.'
 }
 
-function updateGame() {
+function updateGame(vehiclesChanged = true) {
   if (page !== 'game') return
   const { level, state } = round
-  const nextColor = COLORS[level.queue[state.cursor]]
-  const status = document.querySelector('#game-status')
-  status.innerHTML = '<div><span class="status-label">Als Nächstes</span>' +
-    (nextColor ? '<strong class="next-color" style="--ink:' + nextColor.dark + ';--light:' + nextColor.light + '">' +
-      (profile().settings.symbols ? icon(nextColor.mark, 16) : '<i style="background:' + nextColor.hex + '"></i>') + nextColor.name + '</strong>'
-      : '<strong class="next-color all-aboard">' + icon('check', 16) + ' Alle an Bord!</strong>') +
-    '</div><div class="passenger-progress"><strong>' + state.cursor + '<span> / ' + level.queue.length +
-    '</span></strong><span>eingestiegen</span><div class="mini-progress" aria-hidden="true"><i style="width:' +
-    state.cursor / level.queue.length * 100 + '%"></i></div></div>'
-
-  const vehicles = remaining(level, state)
-  const board = document.querySelector('#board')
-  board.innerHTML = vehicles.map(bus => {
-    const color = COLORS[bus.color]
-    return '<button type="button" data-action="bus" data-bus="' + bus.id +
-      '" class="bus-target' + (hintId === bus.id ? ' hinted' : '') + (blockedIds.includes(bus.id) ? ' blocked' : '') +
-      '" style="--bus-color:' + color.hex + ';--bus-ink:' + color.dark + '" aria-label="' + color.name + ', ' +
-      VEHICLES[bus.type].name + ', ' + bus.seats + ' Plätze, Richtung ' + DIRECTIONS[bus.direction].name + '">' +
-      '<span class="bus-fallback">' + icon(bus.direction, 19) + (profile().settings.symbols ? icon(color.mark, 13) : '') +
-      '</span><span class="seat-tag" aria-hidden="true">' + bus.seats + '</span></button>'
-  }).join('') + state.parked.map((bus, index) => {
-    const item = level.buses[bus?.id]
-    const color = COLORS[item?.color]
-    return '<span class="slot-label' + (bus ? ' occupied' : '') + '" data-slot="' + index + '" aria-label="' +
-      (bus ? color.name + ': ' + bus.left + ' freie Sitze' : 'Freier Bahnsteig ' + (index + 1)) +
-      '" style="' + (color ? '--slot:' + color.light + ';--slot-ink:' + color.dark : '') + '">' +
-      (bus ? '<strong>' + bus.left + '</strong><small>/' + item.seats + '</small>' : index + 1) + '</span>'
-  }).join('')
-  positionBoard(world)
+  document.querySelector('#coin-balance').textContent = balance(profile())
+  document.querySelector('.bay-occupancy').textContent = state.parked.filter(Boolean).length + '/' + state.places + ' belegt'
+  document.querySelector('#boarded-number').textContent = state.boarded
+  document.querySelector('.passenger-progress .mini-progress i').style.width = state.boarded / level.queue.length * 100 + '%'
+  if (vehiclesChanged) {
+    document.querySelector('#vehicle-targets').innerHTML = remaining(level, state).map(bus => {
+      const color = COLORS[bus.color]
+      return '<button type="button" data-action="bus" data-bus="' + bus.id +
+        '" class="bus-target' + (hintId === bus.id ? ' hinted' : '') + (blockedIds.includes(bus.id) ? ' blocked' : '') +
+        '" style="--bus-color:' + color.hex + ';--bus-ink:' + color.dark + '" aria-label="' + color.name + ', ' +
+        VEHICLES[bus.type].name + ', ' + bus.seats + ' Plätze, Richtung ' + DIRECTIONS[bus.direction].name + '">' +
+        '<span class="bus-fallback">' + icon(bus.direction, 19) + (profile().settings.symbols ? icon(color.mark, 13) : '') +
+        '</span><span class="seat-tag" aria-hidden="true">' + bus.seats + '</span></button>'
+    }).join('')
+  }
+  const bays = document.querySelector('#bay-targets')
+  state.parked.forEach((bus, index) => {
+    const locked = index >= state.places
+    const stamp = locked ? 'locked' : bus ? bus.id + '/' + bus.left : 'free'
+    const old = bays.children[index]
+    if (old?.dataset.stamp === stamp) return
+    let html
+    if (locked) {
+      const price = PLACE_PRICES[index - START_PLACES]
+      html = '<button type="button" class="bay-lock" data-action="bays" data-slot="' + index +
+        '" aria-label="Stellplatz ' + (index + 1) + ' freischalten, ' + price + ' Münzen">' + icon('lock', 16) +
+        '<span>' + price + '</span></button>'
+    } else {
+      const item = level.buses[bus?.id]
+      const color = COLORS[item?.color]
+      html = '<span class="slot-label' + (bus ? ' occupied' : '') + '" data-slot="' + index + '" aria-label="' +
+        (bus ? color.name + ' · ' + bus.left + ' freie Sitze' : 'Freier Stellplatz ' + (index + 1)) +
+        '" style="' + (color ? '--slot:' + color.light + ';--slot-ink:' + color.dark : '') + '">' +
+        (bus ? '<strong>' + bus.left + '</strong><small>/' + item.seats + '</small>' : index + 1) + '</span>'
+    }
+    if (old) old.outerHTML = html
+    else bays.insertAdjacentHTML('beforeend', html)
+    bays.children[index].dataset.stamp = stamp
+  })
+  positionBoard(world, vehiclesChanged)
   document.querySelector('#field-note').textContent = gameText()
-  document.querySelector('[data-action="undo"]').disabled = busy || !round.moves.length
+  document.querySelector('[data-action="undo"]').disabled = busy || !round.history.length
   document.querySelector('[data-action="hint"]').disabled = busy || state.result !== 'playing'
   document.querySelector('[data-action="pause"]').disabled = busy
   document.querySelector('[data-action="game-levels"]').disabled = busy
@@ -230,12 +257,12 @@ function updateGame() {
 
 const toPercent = number => number + '%'
 
-function positionBoard(view) {
+function positionBoard(view, vehiclesChanged = true) {
   const board = document.querySelector('#board')
   if (!board || page !== 'game') return
   const { level } = round
   board.classList.toggle('projected', !!view)
-  for (const button of board.querySelectorAll('[data-bus]')) {
+  for (const button of vehiclesChanged ? board.querySelectorAll('[data-bus]') : []) {
     const bus = level.buses[+button.dataset.bus]
     const step = DIRECTIONS[bus.direction]
     const back = (bus.length - 1) / 2
@@ -253,8 +280,8 @@ function positionBoard(view) {
   for (const slot of board.querySelectorAll('[data-slot]')) {
     const index = +slot.dataset.slot
     const point = view?.slotPoint(index)
-    if (point) point.z += .64
-    const pos = point ? view.project(point) : { x: 50 + (index - (level.slots - 1) / 2) * 17, y: 41 }
+    if (point && !slot.classList.contains('bay-lock')) point.z += .81
+    const pos = point ? view.project(point) : { x: 50 + (index - 2.5) * 14.9, y: 41 }
     slot.style.left = toPercent(pos.x)
     slot.style.top = toPercent(pos.y)
   }
@@ -263,10 +290,12 @@ function positionBoard(view) {
 function begin(id, resume = false) {
   if (id < 1 || id > nextLevel(profile())) return
   const player = profile()
-  const run = resume && player.run?.id === id ? player.run : { id, layout: CURRENT_LAYOUT, moves: [], helps: 0 }
-  const level = getLevel(id, run.layout)
-  const history = restore(level, run.moves)
-  round = { level, state: history.at(-1), moves: [...run.moves], history, helps: run.helps }
+  const run = resume && player.run?.id === id ? player.run : null
+  const level = getLevel(id, run?.layout ?? CURRENT_LAYOUT)
+  const places = placesFor(player)
+  const state = loadTraffic(level, run?.traffic, places) ?? createTraffic(level, places)
+  const history = (run?.undo ?? []).map(item => loadTraffic(level, item, places)).filter(Boolean)
+  round = { level, state, history, helps: run?.helps ?? 0 }
   busy = false
   feedback = ''
   hintId = null
@@ -274,27 +303,87 @@ function begin(id, resume = false) {
   persistRound()
   closeDialog()
   mount('game')
-  if (round.state.result === 'lost') openDialog('lost')
+  if (state.result === 'lost') openDialog('lost')
+  else if (profile().settings.reduced) resolveTraffic()
 }
 
 function persistRound() {
   const player = profile()
-  const { level, state, helps, moves } = round
+  const { level, state, helps, history } = round
   if (state.result === 'won') {
     const score = helps === 0 ? 3 : helps <= 2 ? 2 : 1
+    if (round.reward == null) round.reward = player.stars[level.id] ? 0 : LEVEL_COINS
     player.stars[level.id] = Math.max(player.stars[level.id] || 0, score)
     round.score = score
     player.run = null
-  } else player.run = { id: level.id, layout: level.layout, moves: [...moves], helps }
+  } else {
+    player.run = { id: level.id, layout: level.layout, traffic: serializeTraffic(state), undo: history.map(serializeTraffic), helps }
+  }
+  lastSave = performance.now()
   save()
+}
+
+function stepGame(time) {
+  gameFrame = requestAnimationFrame(stepGame)
+  const { state, level } = round
+  if (document.hidden || modal || state.result !== 'playing') {
+    lastTick = 0
+    return
+  }
+  if (!lastTick) lastTick = time
+  const elapsed = time - lastTick
+  if (elapsed < 32) return
+  lastTick = time
+  if (profile().settings.reduced || round.fallback || world?.contextLost) {
+    if (!busy && (state.boarding.length || state.entering.length)) resolveTraffic()
+    return
+  }
+  const events = tickTraffic(level, state, Math.min(.095, elapsed / 1000))
+  if (events) handleTraffic(events)
+  if (!modal) world?.paintCrowd(state)
+}
+
+function resolveTraffic() {
+  handleTraffic(settleTraffic(round.level, round.state))
+}
+
+function handleTraffic(events) {
+  const { state } = round
+  const places = Math.max(placesFor(profile()), state.parked.findLastIndex(Boolean) + 1)
+  const placesChanged = places !== state.places
+  state.places = places
+  if (events.departures.length) {
+    for (const departure of events.departures) world?.depart(departure)
+    world?.updateState(state)
+  }
+  if (events.boarded) {
+    if (performance.now() - lastBoardSound > 400) {
+      sound.play('board')
+      lastBoardSound = performance.now()
+    }
+    feedback = state.boarding.length ? 'Fahrgäste steigen ein.' : 'Passende Fahrgäste sind an Bord.'
+    updateGame(false)
+  } else if (state.boarding.length && feedback !== 'Fahrgäste gehen zu ihren Fahrzeugen.' && !busy) {
+    feedback = 'Fahrgäste gehen zu ihren Fahrzeugen.'
+    document.querySelector('#field-note').textContent = feedback
+  }
+  if (placesChanged) {
+    world?.updateState(state)
+    updateGame(false)
+  }
+  if (state.result === 'won' || state.result === 'lost') {
+    persistRound()
+    sound.play(state.result === 'won' ? 'win' : 'blocked')
+    openDialog(state.result)
+  } else if (performance.now() - lastSave >= 900) persistRound()
 }
 
 async function sendBus(id) {
   if (busy || modal || round.state.result !== 'playing') return
   const current = round
   const { level, state } = current
-  const bus = level.buses[id]
-  const result = move(level, state, id)
+  const before = copyTraffic(state)
+  const result = dispatch(level, state, id)
   hintId = null
   if (result.reason === 'blocked') {
     sound.play('blocked')
@@ -303,7 +392,7 @@ async function sendBus(id) {
     busy = true
     updateGame()
     try {
-      await world?.bump(bus)
+      await world?.bump(level.buses[id])
     } finally {
       busy = false
       blockedIds = []
@@ -311,40 +400,42 @@ async function sendBus(id) {
     }
     return
   }
-  if (!result.state) return
+  if (result.reason === 'full') {
+    feedback = 'Alle Stellplätze sind belegt.'
+    updateGame(false)
+    return
+  }
+  if (result.reason) return
+  current.history.push(before)
   busy = true
   blockedIds = []
   feedback = 'Fahrzeug unterwegs …'
+  persistRound()
   sound.play('drive')
   updateGame()
   try {
-    await world?.slide(bus, result)
+    await world?.slide(level.buses[id], result.slot)
   } finally {
     if (round === current && page === 'game') {
-      current.state = result.state
-      current.moves.push(id)
-      current.history.push(result.state)
-      persistRound()
+      const bay = state.parked[result.slot]
+      if (bay) bay.arriving = false
       busy = false
-      world?.updateState(result.state)
-      feedback = result.boarded.length ? '+' + result.boarded.length + ' Fahrgäste an Bord!' : 'Wartet auf passende Fahrgäste.'
+      feedback = 'Wartet auf passende Fahrgäste.'
+      world?.updateState(state)
       updateGame()
-      if (result.state.result === 'won') {
-        sound.play('win')
-        openDialog('won')
-      } else if (result.state.result === 'lost') {
-        sound.play('blocked')
-        openDialog('lost')
-      } else if (result.boarded.length) sound.play('board')
+      if (profile().settings.reduced || round.fallback || world?.contextLost) resolveTraffic()
+      else {
+        const events = tickTraffic(level, state, 0)
+        if (events) handleTraffic(events)
+      }
     }
   }
 }
 
 function undo() {
-  if (busy || round.moves.length === 0) return
-  round.moves.pop()
-  round.history.pop()
-  round.state = round.history.at(-1) || initialState(round.level)
+  if (busy || !round.history.length) return
+  round.state = round.history.pop()
+  round.state.places = Math.max(placesFor(profile()), round.state.parked.findLastIndex(Boolean) + 1)
   round.helps++
   hintId = null
   blockedIds = []
@@ -353,23 +444,53 @@ function undo() {
   closeDialog()
   world?.updateState(round.state)
   updateGame()
+  if (profile().settings.reduced) resolveTraffic()
 }
 
 function findNext() {
   if (busy || round.state.result !== 'playing') return
-  hintId = findHint(round.level, round.state)
+  if (freeBay(round.state) < 0) {
+    feedback = 'Warte auf die Fahrgäste an den Stellplätzen.'
+    updateGame(false)
+    return
+  }
+  hintId = trafficHint(round.level, round.state)
   blockedIds = []
   if (hintId === null) feedback = 'Ein Schritt zurück kann helfen.'
   else {
     round.helps++
     const bus = round.level.buses[hintId]
-    const waits = bus.color !== round.level.queue[round.state.cursor]
-    feedback = waits ? 'Dieses Fahrzeug macht Platz für die nächste Fahrt.' : 'Dieses Fahrzeug passt zur Warteschlange.'
+    feedback = round.state.ring.some(id => round.level.queue[id] === bus.color)
+      ? 'Im Ring laufen passende Fahrgäste.' : 'Dieses Fahrzeug macht Platz für die nächste Fahrt.'
     persistRound()
   }
   sound.play('hint')
   updateGame()
 }
+
+function unlockBay() {
+  if (!buyPlace(profile())) return
+  if (page === 'game') {
+    const { state } = round
+    state.places = Math.max(state.places, placesFor(profile()))
+    if (state.result === 'lost') state.result = 'playing'
+    feedback = 'Ein neuer Stellplatz ist frei!'
+    persistRound()
+    closeDialog()
+    world?.updateState(state)
+    updateGame()
+  } else {
+    save()
+    openDialog('bays')
+  }
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && page === 'game') persistRound()
+})
+window.addEventListener('pagehide', () => {
+  if (page === 'game') persistRound()
+})
 
 const preferenceRows = [
   ['sounds', 'Spielgeräusche', 'Busse, Tipps und Jingles', 'volume'],
@@ -400,6 +521,19 @@ function dialogContent(type) {
         '</small></span><input type="checkbox" data-setting="' + key + '"' + (profile().settings[key] ? ' checked' : '') +
         '><i class="switch" aria-hidden="true"></i></label>').join('') + '</div>'
   }
+  if (type === 'bays') {
+    const player = profile()
+    const coins = balance(player)
+    const price = PLACE_PRICES[player.upgrades]
+    return titleBlock('Stellplätze', 'Für ein erstmals gelöstes Level bekommst du ' + LEVEL_COINS + ' Münzen.', 'coins', 'gold') +
+      '<div class="garage-balance">' + icon('coins', 18) + '<strong>' + coins + ' Münzen</strong><span>' + placesFor(player) + ' von 6 Plätzen frei</span></div>' +
+      '<ol class="garage-list">' + PLACE_PRICES.map((cost, index) => '<li>' +
+        icon(index < player.upgrades ? 'check' : 'lock', 16) + '<span>Stellplatz ' + (START_PLACES + index + 1) + '</span><strong>' +
+        (index < player.upgrades ? 'Frei' : cost + ' Münzen') + '</strong></li>').join('') + '</ol>' +
+      (price ? '<div class="dialog-buttons">' + control('buy-bay', 'Für ' + price + ' Münzen freischalten', 'coins',
+        'primary', coins < price ? 'disabled' : '') +
+        (coins < price ? '<p class="garage-shortfall">Dir fehlen noch ' + (price - coins) + ' Münzen.</p>' : '') + '</div>' : '')
+  }
   if (type === 'pause') {
     return titleBlock('Pause', 'Deine Fahrt wartet auf dich.', 'pause') + '<div class="dialog-buttons">' +
       control('resume', 'Weiterfahren', 'play', 'primary') + control('restart', 'Neu starten', 'reset') +
@@ -408,13 +542,16 @@ function dialogContent(type) {
   if (type === 'lost') {
     return titleBlock('Kleiner Stau!', 'Die Bahnsteige sind voll. Gehe einen Zug zurück und probiere einen anderen Bus.', 'bus', 'peach') +
       '<div class="dialog-buttons">' + control('undo', 'Zug zurück', 'undo', 'primary') +
+      (profile().upgrades < PLACE_PRICES.length ? control('bays', 'Stellplatz freischalten', 'coins') : '') +
       control('restart', 'Neu starten', 'reset') + control('levels', 'Levelübersicht', 'grid', 'quiet') + '</div>'
   }
   if (type === 'won') {
     const last = round.level.id === LEVELS.length
     return titleBlock(last ? 'Alle Level geschafft!' : 'Hui, alle an Bord!', last ? 'Du hast die große Hui-Parade gemeistert.' :
       'Du hast alle Fahrgäste in die richtigen Busse gebracht.', 'sparkles', 'gold') +
-      '<div class="big-stars">' + stars(round.score, 40) + '</div><div class="dialog-buttons">' +
+      '<div class="big-stars">' + stars(round.score, 40) + '</div>' +
+      (round.reward ? '<p class="coin-reward">' + icon('coins', 18) + ' +' + round.reward + ' Münzen</p>' : '') +
+      '<div class="dialog-buttons">' +
       (last ? control('levels', 'Levelübersicht', 'grid', 'primary') : control('next', 'Nächstes Level', 'play', 'primary')) +
       control('restart', 'Noch einmal', 'reset') + (!last ? control('levels', 'Levelübersicht', 'grid', 'quiet') : '') + '</div>'
   }
@@ -424,10 +561,10 @@ function dialogContent(type) {
       '<li>Aktiviere bei Bedarf <strong>Als Web-App öffnen</strong> und tippe auf <strong>Hinzufügen</strong>.</li></ol>'
   }
   return titleBlock('So geht’s', 'Alle Fahrgäste sollen mitfahren.', 'help', 'gold') +
-    '<ol class="dialog-steps"><li>Schau, welche Farbe am Ausgang des Fahrgastrings wartet.</li>' +
-    '<li>Tippe auf ein Fahrzeug mit freier Ausfahrt. Der Dachpfeil zeigt seine Richtung, die Zahl seine Plätze.</li>' +
-    '<li>Der Kleinwagen nimmt 8, der Kleinbus 16 und der Stadtbus 28 Fahrgäste mit.</li>' +
-    '<li>Volle Fahrzeuge fahren ab und geben den Bahnsteig frei. Bei Stau kannst du Züge zurücknehmen.</li></ol>'
+    '<ol class="dialog-steps"><li>Tippe auf ein Fahrzeug mit freier Ausfahrt. Der Dachpfeil zeigt seine Richtung, die Zahl seine Sitze.</li>' +
+    '<li>Fahrgäste biegen vom unteren Rundlauf zu einem passenden freien Sitz ab.</li>' +
+    '<li>Volle Fahrzeuge fahren ab. Du beginnst mit drei Stellplätzen und kannst weitere mit Münzen freischalten.</li>' +
+    '<li>Bei Stau kannst du Züge zurücknehmen.</li></ol>'
 }
 
 function openDialog(type) {
@@ -439,7 +576,6 @@ function openDialog(type) {
   if (!dialog.open) dialog.showModal()
   else dialog.querySelector('[autofocus]').focus()
   sound.paused = page === 'game'
-  world?.setPaused(true)
   sound.sync()
 }
 
@@ -447,7 +583,6 @@ function closeDialog() {
   if (dialog.open) dialog.close()
   modal = undefined
   sound.paused = false
-  world?.setPaused(false)
   sound.sync()
   if (focusBeforeDialog?.isConnected) focusBeforeDialog.focus({ preventScroll: true })
 }
@@ -456,6 +591,8 @@ function dismiss() {
   if (modal === 'settings' && settingsReturn === 'pause') {
     settingsReturn = undefined
     openDialog('pause')
+  } else if (modal === 'bays' && page === 'game' && round.state.result === 'lost') {
+    openDialog('lost')
   } else if (modal === 'won' || modal === 'lost') {
     closeDialog()
     mount('levels')
@@ -515,6 +652,12 @@ app.addEventListener('click', event => {
       break
     case 'pause':
       if (!busy) openDialog('pause')
+      break
+    case 'bays':
+      if (!busy) openDialog('bays')
+      break
+    case 'buy-bay':
+      unlockBay()
       break
     case 'resume':
       closeDialog()

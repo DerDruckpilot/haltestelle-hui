@@ -1,4 +1,5 @@
 import { CURRENT_LAYOUT, LEVELS, getLevel, restore } from './game.js'
+import { LEVEL_COINS, PLACE_PRICES, START_PLACES, createTraffic, loadTraffic, serializeTraffic } from './traffic.js'
 
 const KEY = 'haltestelle-hui.v1'
 export const AVATARS = [
@@ -13,10 +14,20 @@ const settings = () => ({
 })
 
 export function defaults() {
-  return { active: 0, profiles: AVATARS.map(({ name }) => ({ name, settings: settings(), stars: {}, run: null })) }
+  return { active: 0, profiles: AVATARS.map(({ name }) => ({ name, settings: settings(), stars: {}, upgrades: 0, run: null })) }
 }
 
 export const cleared = profile => Object.keys(profile.stars).length
+export const balance = profile => cleared(profile) * LEVEL_COINS - PLACE_PRICES.slice(0, profile.upgrades).reduce((total, cost) => total + cost, 0)
+export const placesFor = profile => START_PLACES + profile.upgrades
+
+export function buyPlace(profile) {
+  const price = PLACE_PRICES[profile.upgrades]
+  if (!price || balance(profile) < price) return false
+  profile.upgrades++
+  return true
+}
+
 export function nextLevel(profile) {
   return LEVELS.find(level => !profile.stars[level.id])?.id ?? LEVELS.length
 }
@@ -39,16 +50,33 @@ export function readData(storage) {
         if (![1, 2, 3].includes(score)) break
         profile.stars[id] = score
       }
+      const upgrades = Number.isInteger(source.upgrades) ? source.upgrades : 0
+      while (profile.upgrades < upgrades && buyPlace(profile)) {
+        // Reject purchases that exceed the earned balance.
+      }
       const run = source.run
-      if (!run || !Number.isInteger(run.id) || run.id < 1 || run.id > nextLevel(profile) || !Array.isArray(run.moves)) return
-      const layout = run.layout === 1 || (run.layout == null && run.moves.length) ? 1 : CURRENT_LAYOUT
+      if (!run || !Number.isInteger(run.id) || run.id < 1 || run.id > nextLevel(profile)) return
+      const layout = run.layout === 1 || (run.layout == null && run.moves?.length) ? 1 : CURRENT_LAYOUT
       const level = getLevel(run.id, layout)
-      const moves = run.moves.slice(0, level.count)
-      const history = restore(level, moves)
-      if (history.at(-1).result === 'won') return
+      const places = placesFor(profile)
+      const current = loadTraffic(level, run.traffic, places)
+      let history
+      let state
+      if (current) {
+        history = Array.isArray(run.undo) ? run.undo.slice(-level.count).map(item => loadTraffic(level, item, places)).filter(Boolean) : []
+        state = current
+      } else {
+        const moves = Array.isArray(run.moves) ? run.moves.slice(0, level.count) : []
+        const legacy = restore(level, moves)
+        if (legacy.at(-1).result === 'won') return
+        history = legacy.slice(0, -1).map(item => createTraffic(level, places, item))
+        state = createTraffic(level, places, legacy.at(-1))
+      }
+      if (state.result === 'won') return
       profile.run = {
         id: run.id, layout,
-        moves: moves.slice(0, history.length - 1),
+        traffic: serializeTraffic(state),
+        undo: history.map(serializeTraffic),
         helps: Number.isInteger(run.helps) ? Math.max(0, run.helps) : 0,
       }
     })

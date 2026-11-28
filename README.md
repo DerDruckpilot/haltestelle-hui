@@ -13,9 +13,10 @@ Spielstände und Einstellungen bleiben im jeweiligen Browser beziehungsweise in 
 ## So geht’s
 
 - Ein Fahrzeug fährt in Richtung seines Dachpfeils, wenn der Weg frei ist. Kleinwagen haben 8, Kleinbusse 16 und Stadtbusse 28 Plätze.
-- Fahrgäste laufen im Ring und rücken von links und rechts nach. Am Ausgang steigen sie der Reihe nach ein, sobald ein Fahrzeug ihrer Farbe am Bahnsteig bereitsteht.
-- Ein volles Fahrzeug fährt los und gibt seinen Bahnsteig frei. Die Anzeige am Bahnsteig zählt noch freie Plätze.
-- Sind alle Bahnsteige blockiert, hilft **Zurück**. **Tipp** markiert einen sinnvollen Zug. Es gibt kein Zeitlimit.
+- Alle Fahrgäste auf dem unteren Abschnitt des Rundlaufs können zu einem Fahrzeug ihrer Farbe abbiegen, sobald ein Sitz frei ist. Beim Abbiegen und Nachrücken von beiden Seiten behalten sie ihre Gehgeschwindigkeit.
+- Ein volles Fahrzeug fährt los und gibt seinen Stellplatz frei. Die Anzeige am Stellplatz zählt noch freie Sitze.
+- Jedes Profil startet mit drei Stellplätzen. Ein erstmals gelöstes Level bringt 40 Münzen. Über die Münzanzeige oder einen gesperrten Stellplatz kannst du drei weitere Plätze für 80, 140 und 220 Münzen freischalten. Bereits gelöste Level zählen beim Update mit.
+- Sind alle Stellplätze blockiert, hilft **Zurück**. **Tipp** markiert einen sinnvollen Zug. Es gibt kein Zeitlimit.
 
 ## Lokal entwickeln
 

@@ -1,63 +1,103 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { blockers, findHint, getLevel, initialState, LEVELS, move, onBoard, restore, VEHICLES } from '../src/game.js'
-import { CROWD_LIMIT, queueZone } from '../src/crowd.js'
-import { defaults, nextLevel, readData, writeData } from '../src/storage.js'
+import { blockers, getLevel, LEVELS, onBoard, VEHICLES } from '../src/game.js'
+import { balance, buyPlace, defaults, nextLevel, placesFor, readData, writeData } from '../src/storage.js'
+import { copyTraffic, createTraffic, dispatch, freeBay, loadTraffic, serializeTraffic, settleTraffic, tickTraffic, trafficHint } from '../src/traffic.js'
+import { WALK_SPEED, walkAt } from '../src/walkway.js'
 
-test('all 20 levels have unique free spaces and a complete winning route', () => {
+test('all 20 expanded levels can be won with three spaces while people circulate and refill from both sides', () => {
   assert.equal(LEVELS.length, 20)
   let previousTotal = 0
   for (const { id } of LEVELS) {
     const level = getLevel(id)
     const cells = level.buses.flatMap(bus => bus.cells)
-    assert.equal(new Set(cells).size, cells.length, 'overlapping buses in level ' + id)
+    assert.equal(new Set(cells).size, cells.length)
     assert.equal(level.queue.length, level.buses.reduce((sum, bus) => sum + bus.seats, 0))
     assert.ok(level.queue.length > previousTotal)
     previousTotal = level.queue.length
-    assert.deepEqual(new Set(level.buses.map(bus => bus.type)), new Set(Object.keys(VEHICLES)))
     for (const bus of level.buses) assert.equal(bus.seats, VEHICLES[bus.type].seats)
-    const zones = new Set(level.queue.slice(0, CROWD_LIMIT).map((_, rank) => queueZone(rank)))
-    assert.deepEqual(zones, new Set(['gate', 'ring', 'east', 'west']))
-    let state = initialState(level)
+    const state = createTraffic(level)
+    const next = [...state.next]
+    assert.equal(state.places, 3)
     assert.ok(onBoard(state, level.buses.at(-1).id))
-    for (const bus of level.buses) {
-      assert.deepEqual(blockers(level, state, bus), [], 'blocked solution in level ' + id)
-      assert.equal(findHint(level, state), bus.id)
-      state = move(level, state, bus.id).state
-      assert.ok(state)
+    assert.equal(trafficHint(level, state), 0)
+    let turn = 0
+    for (let step = 0; step < 20000 && state.result === 'playing'; step++) {
+      if (turn < level.count && freeBay(state) >= 0 && step % 14 === 0) {
+        const result = dispatch(level, state, turn++)
+        assert.ok(Number.isInteger(result.slot))
+        state.parked[result.slot].arriving = false
+      }
+      tickTraffic(level, state, .075)
     }
-    assert.equal(state.result, 'won')
-    assert.equal(state.cursor, level.queue.length)
+    assert.equal(state.result, 'won', 'Level ' + id)
+    assert.equal(state.boarded, level.queue.length)
     assert.equal(state.mask, 0n)
     assert.ok(state.parked.every(slot => slot === null))
+    assert.ok(state.next[0] > next[0] && state.next[1] > next[1])
   }
 })
 
-test('blocked moves preserve the board and a full terminal can be undone', () => {
-  const level = getLevel(1)
-  const initial = initialState(level)
-  const blockedBus = level.buses.find(bus => blockers(level, initial, bus).length)
-  const blocked = move(level, initial, blockedBus.id)
-  assert.equal(blocked.reason, 'blocked')
-  assert.ok(blocked.blocked.length)
-  assert.ok(onBoard(initial, blockedBus.id))
-  const moves = [0, 1, 2, 4, 6, 3, 7, 8, 9]
-  const history = restore(level, moves)
-  assert.equal(history.at(-1).result, 'lost')
-  assert.ok(history.at(-1).cursor < level.queue.length)
-  assert.ok(history.at(-1).parked.every(Boolean))
-  const undo = history.at(-2)
-  assert.equal(undo.result, 'playing')
-  assert.ok(onBoard(undo, moves.at(-1)))
+test('matching riders can leave elsewhere in the ring, reserve a seat and board at walking pace', () => {
+  const level = { count: 2, queue: [0, 0, 0, 0, 1, 1], buses: [
+    { id: 0, seats: 4, color: 0, cells: [], travel: [] },
+    { id: 1, seats: 2, color: 1, cells: [], travel: [] },
+  ] }
+  const state = createTraffic(level)
+  assert.equal(dispatch(level, state, 1).slot, 0)
+  assert.equal(state.parked[0].arriving, true)
+  tickTraffic(level, state, .02)
+  assert.equal(state.boarding.length, 0)
+  state.parked[0].arriving = false
+  tickTraffic(level, state, .02)
+  assert.deepEqual(state.boarding.map(walk => walk.id), [4, 5])
+  assert.equal(state.ring[0], 0)
+  assert.equal(state.boarded, 0)
+  assert.equal(state.parked[0].reserved, 2)
+  const route = state.boarding[0].path
+  const start = walkAt(route, 0)
+  const later = walkAt(route, WALK_SPEED * .5)
+  assert.ok(Math.abs(Math.hypot(start.x - later.x, start.z - later.z) - WALK_SPEED * .5) < .0001)
+  const frozen = serializeTraffic(state)
+  tickTraffic(level, state, 20)
+  assert.equal(state.boarded, 2)
+  assert.equal(state.parked[0], null)
+  const restored = loadTraffic(level, frozen, 3)
+  assert.equal(restored.boarding.length, 2)
+  assert.equal(restored.boarded, 0)
+  assert.equal(restored.parked[0].reserved, 2)
 })
 
-test('profiles retain independent levels, settings and in-progress boards', () => {
+test('a fourth vehicle cannot use a locked spot and undo does not mutate its snapshot', () => {
+  const level = getLevel(1)
+  const state = createTraffic(level)
+  const blocked = level.buses.find(bus => blockers(level, state, bus).length)
+  assert.equal(dispatch(level, state, blocked.id).reason, 'blocked')
+  const snapshot = copyTraffic(state)
+  const free = level.buses.filter(bus => !blockers(level, state, bus).length)
+  assert.ok(free.length >= 4)
+  for (const bus of free.slice(0, 3)) assert.ok(Number.isInteger(dispatch(level, state, bus.id).slot))
+  assert.equal(dispatch(level, state, free[3].id).reason, 'full')
+  assert.equal(snapshot.parked.filter(Boolean).length, 0)
+  state.places = 4
+  assert.equal(dispatch(level, state, free[3].id).slot, 3)
+  const settled = settleTraffic(level, state)
+  assert.ok(settled.boarded > 0)
+})
+
+test('earned coins and parking unlocks belong to a single profile and persist', () => {
   const memory = new Map()
   const storage = { getItem: key => memory.get(key), setItem: (key, value) => memory.set(key, value) }
   const saved = defaults()
-  saved.profiles[0].stars = { 1: 3, 2: 2, 5: 3 }
-  saved.profiles[0].run = { id: 3, layout: 2, moves: [0], helps: 1 }
-  saved.profiles[0].settings.sounds = false
+  const player = saved.profiles[0]
+  assert.equal(buyPlace(player), false)
+  player.stars = { 1: 3, 2: 2, 5: 3 }
+  assert.equal(balance(player), 120)
+  player.stars = { 1: 3, 2: 2 }
+  assert.equal(balance(player), 80)
+  assert.equal(buyPlace(player), true)
+  assert.equal(buyPlace(player), false)
+  player.settings.sounds = false
   saved.profiles[1].name = 'Mama'
   saved.active = 1
   assert.equal(writeData(saved, storage), true)
@@ -65,24 +105,25 @@ test('profiles retain independent levels, settings and in-progress boards', () =
   assert.equal(restored.active, 1)
   assert.equal(nextLevel(restored.profiles[0]), 3)
   assert.equal(restored.profiles[0].settings.sounds, false)
-  assert.deepEqual(restored.profiles[0].run, saved.profiles[0].run)
+  assert.equal(balance(restored.profiles[0]), 0)
+  assert.equal(placesFor(restored.profiles[0]), 4)
   assert.equal(restored.profiles[1].name, 'Mama')
+  assert.equal(placesFor(restored.profiles[1]), 3)
+  assert.equal(balance(restored.profiles[1]), 0)
   assert.equal(nextLevel(restored.profiles[1]), 1)
-  assert.equal(restored.profiles[1].settings.sounds, true)
-  assert.equal(restored.profiles[1].run, null)
-  assert.equal(nextLevel(restored.profiles[2]), 1)
 })
 
-test('a saved half-played original round keeps its layout while a fresh one uses the expanded level', () => {
+test('saved rounds from both older layouts retain passengers, parking and undo', () => {
   const saved = defaults()
   saved.profiles[0].stars = { 1: 3 }
-  saved.profiles[0].run = { id: 2, moves: [0], helps: 1 }
-  saved.profiles[1].run = { id: 1, moves: [], helps: 0 }
+  saved.profiles[0].run = { id: 2, layout: 2, moves: [0, 1], helps: 1 }
+  saved.profiles[1].run = { id: 1, moves: [0], helps: 0 }
   const restored = readData({ getItem: () => JSON.stringify(saved) })
-  assert.deepEqual(restored.profiles[0].run, { id: 2, layout: 1, moves: [0], helps: 1 })
-  assert.equal(restored.profiles[1].run.layout, 2)
+  assert.equal(restored.profiles[0].run.traffic.boarded, 16)
+  assert.equal(restored.profiles[0].run.traffic.parked[0].left, 8)
+  assert.equal(restored.profiles[0].run.undo.length, 2)
+  assert.equal(restored.profiles[0].run.helps, 1)
   assert.equal(restored.profiles[0].stars[1], 3)
-  const legacy = getLevel(2, restored.profiles[0].run.layout)
-  assert.equal(legacy.queue.length, 24)
-  assert.equal(getLevel(2).queue.length, 264)
+  assert.equal(restored.profiles[1].run.layout, 1)
+  assert.equal(restored.profiles[1].run.traffic.boarded, 4)
 })

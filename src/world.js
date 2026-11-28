@@ -3,7 +3,8 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { COLORS, DIRECTIONS, DISTRICTS, onBoard, VEHICLES } from './game.js'
-import { Crowd, inletCurve, TERMINAL } from './crowd.js'
+import { Crowd, inletCurve } from './crowd.js'
+import { BAY_ANGLE, BAY_COUNT, BAY_Z, TERMINAL, bayX } from './walkway.js'
 
 const loader = new GLTFLoader()
 const root = import.meta.env.BASE_URL
@@ -535,20 +536,15 @@ function plantedIsland(parent, district) {
   if (district > 0) districtDetails(parent, district, -3.1, -10.42)
 }
 
-const DOCK_Z = -2.53
 const LOT_Z = 3.96
-
-function platformX(count, index) {
-  return (index - (count - 1) / 2) * (count === 5 ? 2.13 : 2.53)
-}
 
 function gameScenery(group, level) {
   const terminal = surface('plaza:' + level.district, '#d0c6ae', 3.8, 3.8, true)
   const asphalt = surface('asphalt:' + level.district, ['#717f97', '#828696', '#727a9a', '#777496'][level.district], 4.4, 4.1)
   floor(group, 14, 23, -1, -.08, '#70a890')
   floor(group, 12.95, 9.55, -7.66, .012, terminal)
-  box(group, 12.75, .18, 1.84, '#f1dcb4', 0, -.012, DOCK_Z, .14)
-  box(group, 12.74, .16, 1.57, '#485970', 0, .025, DOCK_Z, .14)
+  box(group, 12.75, .18, 2.18, '#f1dcb4', 0, -.012, BAY_Z, .14)
+  box(group, 12.74, .16, 1.96, '#405267', 0, .025, BAY_Z, .14)
 
   for (const side of [-1, 1]) {
     path(group, side, 1.48, '#f9dfad', .044)
@@ -563,33 +559,21 @@ function gameScenery(group, level) {
   ring(group, -.54, .55, '#6d858d', .071)
   plantedIsland(group, level.district)
 
-  box(group, 2.30, .105, 1.36, '#f9e6c6', 0, .045, TERMINAL.gate + .20, .14)
-  box(group, 1.91, .026, 1.24, '#e3b973', 0, .107, TERMINAL.gate + .19, .13)
+  box(group, 12.65, .082, .95, '#e2c697', 0, .038, -3.69, .11)
+  box(group, 12.70, .028, .065, '#fff0cb', 0, .095, -3.28, .006)
   for (const side of [-1, 1]) {
-    for (const z of [-4.35, -3.94, -3.63]) cylinder(group, .045, .39, '#fff4d7', side * 1.01, .29, z)
-    box(group, .06, .07, .89, '#f7ebcc', side * 1.01, .47, -3.99, .03)
-    lamppost(group, side * 4.78, -4.06, .045, side > 0)
+    lamppost(group, side * 5.49, -4.11, .045, side > 0)
     tree(group, side * 5.72, -5.61, .53, '#45a974', .029)
-    flowers(group, side * 4.22, -4.91, 5, .06)
+    flowers(group, side * 4.27, -5.03, 5, .06)
     flowers(group, side * 3.48, -10.68, 4, .055)
-    cone(group, side * 5.71, -1.61, .06)
+    cone(group, side * 5.71, -1.51, .06)
   }
-  shelter(group, -3.03, -3.83, .61, .035)
-  bench(group, 3.18, -3.92, .04)
-  stationMarker(group, 2.38, -3.62, .81, .035)
+  shelter(group, -5.20, -6.42, .45, .035)
+  bench(group, 4.84, -6.03, .04)
+  stationMarker(group, 5.54, -6.23, .68, .035)
   lamppost(group, .04, -10.98, .02)
   tree(group, .81, -10.55, .54, '#5dcc8a', .02)
   tree(group, -.84, -10.52, .69, '#399471', .02)
-
-  for (let i = 0; i < level.slots; i++) {
-    const x = platformX(level.slots, i)
-    const width = level.slots === 5 ? 1.82 : 2.20
-    box(group, width, .047, 1.20, '#d4d1bd', x, .126, DOCK_Z, .14)
-    box(group, width - .105, .034, 1.08, '#627086', x, .153, DOCK_Z, .12)
-    for (const side of [-1, 1]) {
-      box(group, .123, .048, .29, '#eecb81', x + side * (width / 2 - .12), .180, DOCK_Z + .37, .02)
-    }
-  }
 
   box(group, 12.67, .10, 12.42, '#b8cad0', 0, -.02, LOT_Z, .14)
   floor(group, 12.33, 12.18, LOT_Z, .042, asphalt)
@@ -660,10 +644,10 @@ export class World {
     this.buses = new T.Group()
     this.platforms = new T.Group()
     this.scenery = new T.Group()
-    this.scene.add(this.scenery, this.buses, this.platforms)
+    this.bays = new T.Group()
+    this.scene.add(this.scenery, this.buses, this.platforms, this.bays)
     this.busMeshes = new Map()
     this.parkedMeshes = new Map()
-    this.clock = 0
     if (level) {
       this.cellX = Math.min(10.4 / level.width, 1.37)
       this.cellZ = Math.min(10.71 / level.height, 1.35)
@@ -675,7 +659,6 @@ export class World {
     this.observer = new ResizeObserver(() => this.resize())
     this.observer.observe(host)
     this.resize()
-    this.refreshLoop()
   }
 
   resize() {
@@ -701,30 +684,10 @@ export class World {
     if (!this.contextLost) this.renderer.render(this.scene, this.camera)
   }
 
-  setPaused(paused) {
-    this.paused = paused
-    this.refreshLoop()
-  }
-
-  refreshLoop() {
-    if (!this.crowd || this.reduceMotion || this.paused || this.disposed || this.state.result !== 'playing') {
-      if (this.frame) cancelAnimationFrame(this.frame)
-      this.frame = undefined
-      return
-    }
-    if (this.frame) return
-    let last = performance.now()
-    const tick = time => {
-      const elapsed = time - last
-      if (elapsed >= 32 && !this.animating && !document.hidden) {
-        this.clock += Math.min(.06, elapsed / 1000)
-        this.crowd.advance(this.state.cursor, this.clock)
-        this.render()
-        last = time
-      }
-      this.frame = requestAnimationFrame(tick)
-    }
-    this.frame = requestAnimationFrame(tick)
+  paintCrowd(state) {
+    if (!this.crowd || this.contextLost) return
+    this.crowd.draw(state, this.reduceMotion)
+    this.render()
   }
 
   center(bus, y = .077) {
@@ -773,14 +736,36 @@ export class World {
   }
 
   slotPoint(index) {
-    return new T.Vector3(platformX(this.level.slots, index), .17, DOCK_Z)
+    return new T.Vector3(bayX(index), .18, BAY_Z)
+  }
+
+  paintBays(places) {
+    if (this.openBays === places) return
+    this.openBays = places
+    this.bays.clear()
+    for (let i = 0; i < BAY_COUNT; i++) {
+      const bay = new T.Group()
+      bay.position.copy(this.slotPoint(i))
+      bay.rotation.y = BAY_ANGLE
+      const open = i < places
+      box(bay, 1.14, .045, 1.69, open ? '#f1d79e' : '#657282', 0, -.045, 0, .10)
+      box(bay, .99, .052, 1.53, open ? '#346376' : '#35465a', 0, -.023, 0, .095)
+      box(bay, .78, .055, .09, open ? '#83d2bb' : '#bf945e', 0, .005, -.70, .024)
+      if (!open) {
+        for (let stripe = -2; stripe <= 2; stripe++) {
+          const line = box(bay, .79, .012, .045, '#5b6370', 0, .014, stripe * .19, .005)
+          line.rotation.y = -.28
+        }
+      }
+      this.bays.add(bay)
+    }
   }
 
   platformVehicle(bus, slot) {
-    const dims = { car: [1.23, .55, .40], van: [1.44, .60, .55], bus: [1.66, .63, .61] }[bus.type]
-    const parked = vehicle(this.models, bus.color, dims[0], dims[1], slot % 2 === 0 ? 1 : 3,
-      false, this.showSymbols, bus.type, dims[2])
+    const dims = { car: [1.15, .56, .42], van: [1.34, .61, .55], bus: [1.54, .66, .61] }[bus.type]
+    const parked = vehicle(this.models, bus.color, dims[0], dims[1], 0, false, this.showSymbols, bus.type, dims[2])
     parked.position.copy(this.slotPoint(slot))
+    parked.rotation.y = BAY_ANGLE
     this.platforms.add(parked)
     return parked
   }
@@ -796,86 +781,69 @@ export class World {
         busMesh.position.copy(this.center(bus))
         this.busMeshes.set(bus.id, busMesh)
         this.buses.add(busMesh)
-      } else if (!present && object) {
+      } else if (!present && object && this.driving !== bus.id) {
         this.busMeshes.delete(bus.id)
         object.removeFromParent()
       }
     }
 
-    this.platforms.clear()
-    this.parkedMeshes.clear()
-    for (const [slot, parker] of state.parked.entries()) {
-      if (parker) this.parkedMeshes.set(parker.id, this.platformVehicle(this.level.buses[parker.id], slot))
+    this.paintBays(state.places)
+    for (const [id, object] of this.parkedMeshes) {
+      if (state.parked.some(bay => bay?.id === id)) continue
+      this.parkedMeshes.delete(id)
+      object.removeFromParent()
     }
-    this.crowd.advance(state.cursor, this.clock)
-    this.render()
-    this.refreshLoop()
+    for (const [slot, bay] of state.parked.entries()) {
+      if (bay && !bay.arriving && !this.parkedMeshes.has(bay.id)) {
+        this.parkedMeshes.set(bay.id, this.platformVehicle(this.level.buses[bay.id], slot))
+      }
+    }
+    this.paintCrowd(state)
   }
 
-  async slide(bus, transition) {
+  async slide(bus, slotIndex) {
     const object = this.busMeshes.get(bus.id)
     if (this.reduceMotion || !object || this.contextLost) return
-    this.animating = true
     const start = object.position.clone()
     const direction = DIRECTIONS[bus.direction]
     const edge = start.clone()
     if (direction.x) edge.x = direction.x * 5.70
-    if (direction.y) edge.z = direction.y > 0 ? 9.53 : -1.52
-    const slot = this.slotPoint(transition.slot)
+    if (direction.y) edge.z = direction.y > 0 ? 9.53 : -1.44
+    const slot = this.slotPoint(slotIndex)
     const lane = (direction.x || Math.sign(edge.x) || 1) * 5.70
     const points = [start, edge]
     if (direction.y) points.push(new T.Vector3(lane, .13, edge.z))
-    points.push(new T.Vector3(lane, .17, DOCK_Z), slot)
+    points.push(new T.Vector3(lane, .16, -1.32), new T.Vector3(slot.x + .23, .17, -1.29), slot)
     const path = new T.CurvePath()
     for (let i = 1; i < points.length; i++) {
       if (points[i].distanceToSquared(points[i - 1]) > .0001) path.add(new T.LineCurve3(points[i - 1], points[i]))
     }
+    this.driving = bus.id
     try {
       await this.animate(420 + Math.min(190, path.getLength() * 9), progress => {
         object.position.copy(path.getPoint(progress))
         const tangent = path.getTangent(progress)
         object.rotation.y = Math.atan2(-tangent.x, -tangent.z)
-        object.scale.setScalar(1 - .26 * Math.max(0, (progress - .48) / .52))
-        this.crowd.advance(this.state.cursor, this.clock)
+        object.scale.setScalar(1 - .32 * Math.max(0, (progress - .4) / .6))
       })
-      if (this.disposed) return
-      object.visible = false
-      const parked = this.platformVehicle(bus, transition.slot)
-      this.parkedMeshes.set(bus.id, parked)
-      if (!transition.boarded.length) return
-
-      const docks = this.state.parked.map((_, index) => {
-        const point = this.slotPoint(index)
-        point.z -= .16
-        return point
-      })
-      const boarding = {
-        cursor: transition.state.cursor,
-        boarded: transition.boarded,
-        docks,
-        progress: 0,
-      }
-      await this.animate(510 + Math.min(760, transition.boarded.length * 15), progress => {
-        boarding.progress = progress
-        this.crowd.advance(this.state.cursor, this.clock, boarding)
-      })
-      if (this.disposed) return
-      const departures = transition.boarded.filter(passenger => passenger.full).map(passenger => {
-        const object = this.parkedMeshes.get(passenger.id)
-        return { object, start: object.position.x, direction: passenger.slot % 2 === 0 ? 1 : -1 }
-      })
-      if (departures.length) {
-        await this.animate(205, progress => {
-          for (const { object, start, direction } of departures) {
-            object.position.x = start + ((direction * 7.2) - start) * progress
-            object.position.z = DOCK_Z + Math.sin(progress * (Math.PI / 2)) * .59
-          }
-          this.crowd.advance(transition.state.cursor, this.clock)
-        })
-      }
     } finally {
-      this.animating = false
+      this.driving = undefined
     }
+  }
+
+  depart({ id, slot }) {
+    const object = this.parkedMeshes.get(id)
+    if (!object || this.reduceMotion || this.contextLost) return
+    this.parkedMeshes.delete(id)
+    const from = object.position.clone()
+    const exit = slot < 3 ? -7 : 7
+    this.animate(430, progress => {
+      const back = Math.min(1, progress / .28)
+      const drive = Math.max(0, (progress - .18) / .82)
+      object.position.x = from.x + (exit - from.x) * drive
+      object.position.z = from.z + back * .97
+      object.rotation.y = BAY_ANGLE + ((exit < 0 ? Math.PI / 2 : -Math.PI / 2) - BAY_ANGLE) * back
+    }).then(() => object.removeFromParent())
   }
 
   bump(bus) {
@@ -892,11 +860,8 @@ export class World {
   animate(duration, draw) {
     return new Promise(resolve => {
       const start = performance.now()
-      let last = start
       const step = time => {
         if (this.disposed) return resolve()
-        this.clock += Math.min(.065, (time - last) / 1000)
-        last = time
         const progress = Math.min(1, (time - start) / duration)
         draw(progress)
         this.render()
@@ -909,7 +874,6 @@ export class World {
 
   destroy() {
     this.disposed = true
-    this.refreshLoop()
     this.crowd?.destroy()
     this.observer.disconnect()
     this.scene.traverse(object => {
