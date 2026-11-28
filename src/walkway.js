@@ -4,17 +4,17 @@ export const RING_ROWS = 28
 export const RING_SIZE = RING_ROWS * 4
 export const INLET_VISIBLE = 45
 export const CROWD_LIMIT = RING_SIZE + INLET_VISIBLE * 2
-export const BAY_COUNT = 6
-export const BAY_Z = -2.57
-export const BAY_ANGLE = .32
+export const BAY_COUNT = 7
+export const BAY_Z = -1.67
+export const BAY_ANGLE = .24
 
 const samplesPerLap = 168
 const tau = Math.PI * 2
 
-export const bayX = slot => (slot - (BAY_COUNT - 1) / 2) * 1.82
+export const bayX = slot => (slot - (BAY_COUNT - 1) / 2) * 1.47 + .18
 export const inletPoints = side => [
-  { x: side * 3.22, z: -7.93 }, { x: side * 4.93, z: -8.55 },
-  { x: side * 5.39, z: -10.11 }, { x: side * 5.51, z: -12.49 },
+  { x: side * 3.31, z: -8.20 }, { x: side * 4.48, z: -8.91 },
+  { x: side * 4.86, z: -10.21 }, { x: side * 4.60, z: -12.51 },
 ]
 
 export function pathOf(points) {
@@ -85,7 +85,7 @@ export function mergeIn(seat, time, side) {
 export function boardingPath(from, slot) {
   const x = bayX(slot)
   return pathOf([{ x: from.x, z: from.z },
-    { x: from.x * .65 + x * .35, z: -3.94 }, { x: x - .36, z: BAY_Z - .29 }])
+    { x: from.x * .43 + x * .57, z: Math.max(from.z, -3.63) }, { x: x - .48, z: BAY_Z + .03 }])
 }
 
 const feederPaths = [-1, 1].map(side => pathOf(inletPoints(side)))

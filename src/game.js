@@ -1,8 +1,8 @@
 export const COLORS = [
-  { name: 'Koralle', hex: '#ea547c', dark: '#a82c56', light: '#ffe0e7', mark: 'heart' },
-  { name: 'Gelb', hex: '#ffbf37', dark: '#89541a', light: '#fff1c5', mark: 'star' },
-  { name: 'Türkis', hex: '#03ae9f', dark: '#136d65', light: '#d1f6e9', mark: 'diamond' },
-  { name: 'Blau', hex: '#4680e7', dark: '#2855af', light: '#dbeaff', mark: 'circle' },
+  { name: 'Koralle', hex: '#e92962', dark: '#a82c56', light: '#ffe0e7', mark: 'heart' },
+  { name: 'Gelb', hex: '#ffc415', dark: '#89541a', light: '#fff1c5', mark: 'star' },
+  { name: 'Türkis', hex: '#00ac9b', dark: '#136d65', light: '#d1f6e9', mark: 'diamond' },
+  { name: 'Blau', hex: '#1769e9', dark: '#2855af', light: '#dbeaff', mark: 'circle' },
   { name: 'Lila', hex: '#8a5ae4', dark: '#5e35a7', light: '#ece2ff', mark: 'flower-2' },
   { name: 'Orange', hex: '#f47a41', dark: '#9e4720', light: '#ffe6d6', mark: 'sun' },
   { name: 'Grün', hex: '#7cb84d', dark: '#466329', light: '#e7f6d5', mark: 'triangle' },

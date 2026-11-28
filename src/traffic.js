@@ -1,8 +1,8 @@
 import { blockers, onBoard, remaining } from './game.js'
-import { BAY_COUNT, FEEDER_START, RING_SIZE, WALK_SPEED, boardingPath, inletPoints, inletPosition, mergeIn, pathOf, ringPosition } from './walkway.js'
+import { BAY_COUNT, FEEDER_START, RING_SIZE, WALK_SPEED, boardingPath, inletPoints, inletPosition, mergeIn, pathOf, ringPosition, walkAt } from './walkway.js'
 
 export const START_PLACES = 3
-export const PLACE_PRICES = [80, 140, 220]
+export const PLACE_PRICES = [80, 140, 220, 320]
 export const LEVEL_COINS = 40
 const bit = id => 1n << BigInt(id)
 const openLimit = value => Math.max(START_PLACES, Math.min(BAY_COUNT, value))
@@ -114,7 +114,7 @@ export function tickTraffic(level, state, elapsed) {
         const side = nextSide(level, state, seat)
         if (side < 0) continue
         const { point, wait } = mergeIn(seat, state.clock, side)
-        if (wait > 4.2) continue
+        if (wait > 5) continue
         const entry = inletStarts[side]
         const from = inletPosition(side, state.next[side], FEEDER_START)
         const path = pathOf([from, entry, point])
@@ -214,7 +214,7 @@ export function serializeTraffic(state) {
 
 export function loadTraffic(level, saved, places) {
   if (!saved || !/^\d+$/.test(saved.mask) || !Array.isArray(saved.ring) || saved.ring.length !== RING_SIZE ||
-      !Array.isArray(saved.parked) || saved.parked.length !== BAY_COUNT || !Array.isArray(saved.next) ||
+      !Array.isArray(saved.parked) || ![BAY_COUNT, BAY_COUNT - 1].includes(saved.parked.length) || !Array.isArray(saved.next) ||
       saved.next.length !== 2 || !Array.isArray(saved.boarding) || !Array.isArray(saved.entering) ||
       !Number.isFinite(saved.clock) || saved.clock < 0 ||
       !Number.isInteger(saved.boarded) || saved.boarded < 0 || saved.boarded > level.queue.length) return null
@@ -232,7 +232,9 @@ export function loadTraffic(level, saved, places) {
         walk.seat >= 0 && walk.seat < RING_SIZE && (walk.side === 0 || walk.side === 1))) return null
   const mask = BigInt(saved.mask)
   if (mask >= 1n << BigInt(level.count)) return null
+  const previousBays = saved.parked.length < BAY_COUNT
   const state = copyTraffic({ ...saved, mask })
+  if (previousBays) state.parked.push(null)
   const parkedIds = new Set()
   for (let slot = 0; slot < state.parked.length; slot++) {
     const bay = state.parked[slot]
@@ -244,8 +246,17 @@ export function loadTraffic(level, saved, places) {
   if (remaining(level, state).reduce((sum, bus) => sum + bus.seats, 0) +
       state.parked.reduce((sum, bay) => sum + (bay?.left || 0), 0) !== level.queue.length - state.boarded) return null
   const repair = walk => ({ ...walk, path: pathOf(walk.path.points) })
-  state.boarding = state.boarding.map(repair)
-  state.entering = state.entering.map(repair)
+  state.boarding = state.boarding.map(repair).map(walk => {
+    if (!previousBays) return walk
+    const current = walkAt(walk.path, (state.clock - walk.start) * WALK_SPEED)
+    return { ...walk, start: state.clock, path: boardingPath(current, walk.slot) }
+  })
+  state.entering = state.entering.map(repair).map(walk => {
+    if (!previousBays) return walk
+    const end = walk.path.points.at(-1)
+    const from = inletPosition(walk.side, walk.id, FEEDER_START)
+    return { ...walk, start: state.clock, path: pathOf([from, inletStarts[walk.side], end]) }
+  })
   const used = state.parked.findLastIndex(Boolean) + 1
   state.places = openLimit(Math.max(places, used))
   for (const bay of state.parked) if (bay) bay.arriving = false

@@ -3,6 +3,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { COLORS, DIRECTIONS, DISTRICTS, onBoard, VEHICLES } from './game.js'
+import { toyVehicle } from './miniatures.js'
 import { Crowd, inletCurve } from './crowd.js'
 import { BAY_ANGLE, BAY_COUNT, BAY_Z, TERMINAL, bayX } from './walkway.js'
 
@@ -13,7 +14,7 @@ const shapes = new Map()
 let modelsPromise
 
 const paint = color => {
-  if (!materials.has(color)) materials.set(color, new T.MeshStandardMaterial({ color, roughness: .72 }))
+  if (!materials.has(color)) materials.set(color, new T.MeshStandardMaterial({ color, roughness: .66 }))
   return materials.get(color)
 }
 
@@ -51,8 +52,8 @@ function shadow(parent, x, z, width, depth, height = .018) {
     image.width = image.height = 64
     const context = image.getContext('2d')
     const gradient = context.createRadialGradient(32, 32, 5, 32, 32, 32)
-    gradient.addColorStop(0, 'rgba(21,28,43,.44)')
-    gradient.addColorStop(.62, 'rgba(29,34,52,.28)')
+    gradient.addColorStop(0, 'rgba(22,23,36,.69)')
+    gradient.addColorStop(.62, 'rgba(26,25,39,.31)')
     gradient.addColorStop(1, 'rgba(35,44,60,0)')
     context.fillStyle = gradient
     context.fillRect(0, 0, 64, 64)
@@ -104,29 +105,13 @@ function makeVehicle(scene, kind) {
   return { meshes: packMeshes(grouped), size: bounds.getSize(new T.Vector3()), heading: kind === 'car' ? -Math.PI / 2 : Math.PI / 2 }
 }
 
-function makePassenger(scene) {
-  scene.updateMatrixWorld(true)
-  const outfit = []
-  const person = []
-  let map
-  scene.traverse(object => {
-    if (!object.isMesh) return
-    const body = /torso|arm/i.test(object.name) || /torso|arm/i.test(object.parent?.name || '')
-    ;(body ? outfit : person).push(transformedBuffer(object))
-    map ??= object.material.map
-  })
-  const grouped = new Map([['outfit', outfit], ['person', person]])
-  return { ...Object.fromEntries(packMeshes(grouped)), map }
-}
-
 export function loadModels() {
   const names = ['city-bus', 'city-car', 'minibus', 'passenger-a', 'passenger-b']
   modelsPromise ??= Promise.all(names.map(name => loader.loadAsync(root + 'models/' + name + '.glb')))
     .then(([bus, car, van, ...passengers]) => ({
       vehicles: { bus: makeVehicle(bus.scene, 'bus'), car: makeVehicle(car.scene, 'car'), van: makeVehicle(van.scene, 'van') },
       passengers: passengers.map(item => item.scene),
-      crowd: passengers.map(item => makePassenger(item.scene)),
-    }))
+          }))
     .catch(error => {
       modelsPromise = undefined
       throw error
@@ -150,24 +135,28 @@ function arrowShape() {
   return shapeGeometry
 }
 
-function vehicle(models, color, length, width, direction = 0, hasArrow = true, showSymbols = true, type = 'bus', height = width * .92) {
+function vehicle(models, color, length, width, direction = 0, hasArrow = true, showSymbols = true, type = 'bus', height = width * .92, glossy = true) {
   const shell = new T.Group()
-  const body = new T.Group()
   const palette = COLORS[color]
-  const model = models.vehicles[type]
-  body.rotation.y = model.heading
-  body.scale.set(length / model.size.x, height / model.size.y, width / model.size.z)
-  for (const [key, shape] of model.meshes) {
-    const ink = key === 'body' ? palette.hex : key === 'accent' ? palette.dark : busInks[key]
-    add(body, shape, ink)
+  if (glossy) {
+    shell.add(toyVehicle(type, color, width, length, height))
+  } else {
+    const body = new T.Group()
+    const model = models.vehicles[type]
+    body.rotation.y = model.heading
+    body.scale.set(length / model.size.x, height / model.size.y, width / model.size.z)
+    for (const [key, shape] of model.meshes) {
+      const ink = key === 'body' ? palette.hex : key === 'accent' ? palette.dark : busInks[key]
+      add(body, shape, ink)
+    }
+    shell.add(body)
   }
-  shadow(shell, .10, .12, width * .81, length * .68)
-  shell.add(body)
+  shadow(shell, .14, .165, width * .94, length * .70)
   const y = height + .018
   if (hasArrow) {
     const roofZ = type === 'van' ? length * .095 : -.03
-    box(shell, width * .68, .027, Math.min(length * .55, width * .99), palette.dark, 0, y, roofZ, .065)
-    const arrow = add(shell, geometry('roof-arrow', arrowShape), '#fff8e7', 0, y + .019, roofZ)
+    box(shell, width * .66, .025, Math.min(length * .58, width * 1.02), palette.dark, 0, y, roofZ, .063)
+    const arrow = add(shell, geometry('roof-arrow', arrowShape), roofWhite, 0, y + .017, roofZ)
     arrow.scale.setScalar(width * .95)
     if (showSymbols) {
       const badge = new T.Mesh(geometry('color-badge', () => {
@@ -175,9 +164,14 @@ function vehicle(models, color, length, width, direction = 0, hasArrow = true, s
         plane.rotateX(-Math.PI / 2)
         return plane
       }), symbolMaterial(color))
-      badge.position.set(0, y + .015, roofZ + width * .62)
-      badge.scale.setScalar(width * .39)
+      ball(shell, width * .15, palette.hex, 0, y - .035, roofZ + width * .62, .52)
+      badge.position.set(0, y + .061, roofZ + width * .62)
+      badge.scale.setScalar(width * .295)
       shell.add(badge)
+    }
+  } else if (glossy) {
+    for (const offset of [-.16, .17]) {
+      box(shell, width * .55, .051, length * .178, palette.hex, 0, y -.006, length * offset, .075)
     }
   } else if (type === 'bus') {
     box(shell, width * .52, .053, length * .29, palette.light, 0, y, length * .14)
@@ -187,6 +181,7 @@ function vehicle(models, color, length, width, direction = 0, hasArrow = true, s
   return shell
 }
 
+const roofWhite = new T.MeshBasicMaterial({ color: '#fffdf1', toneMapped: false })
 const symbols = new Map()
 const glyphs = ['♥', '★', '◆', '●', '✿', '☀', '▲']
 function symbolMaterial(color) {
@@ -194,18 +189,14 @@ function symbolMaterial(color) {
     const canvas = document.createElement('canvas')
     canvas.width = canvas.height = 96
     const draw = canvas.getContext('2d')
-    draw.fillStyle = COLORS[color].dark
-    draw.beginPath()
-    draw.arc(48, 48, 46, 0, Math.PI * 2)
-    draw.fill()
     draw.fillStyle = '#fffaf0'
     draw.textAlign = 'center'
     draw.textBaseline = 'middle'
-    draw.font = '62px sans-serif'
+    draw.font = '75px sans-serif'
     draw.fillText(glyphs[color], 48, 52)
     const texture = new T.CanvasTexture(canvas)
     texture.colorSpace = T.SRGBColorSpace
-    symbols.set(color, new T.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false }))
+    symbols.set(color, new T.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, toneMapped: false }))
   }
   return symbols.get(color)
 }
@@ -346,7 +337,7 @@ function heroScenery(scene, models) {
     [4, 1.92, .94, 0, -3.26, -.10, 'van'],
   ]
   for (const [color, length, width, direction, x, z, type = 'bus'] of buses) {
-    const bus = vehicle(models, color, length, width, direction, false, false, type, width * (type === 'car' ? .60 : 1.0))
+    const bus = vehicle(models, color, length, width, direction, false, false, type, width * (type === 'car' ? .60 : 1.0), false)
     bus.position.set(x, .11, z)
     scene.add(bus)
   }
@@ -361,13 +352,13 @@ function heroScenery(scene, models) {
 
 function sceneFor(level) {
   const scene = new T.Scene()
-  scene.add(new T.HemisphereLight('#fff9ed', '#7c80a5', level ? 1.80 : 2.0))
+  scene.add(new T.HemisphereLight('#fff9ed', '#a5a6bc', level ? 2.12 : 2.0))
   const sunshine = new T.DirectionalLight('#fff1df', level ? 1.85 : 2.21)
-  sunshine.position.set(-5, 12, 7)
+  sunshine.position.set(-6, 11, -4)
   scene.add(sunshine)
   if (level) {
-    const bounce = new T.DirectionalLight('#d8e9ff', .39)
-    bounce.position.set(4, 6, -7)
+    const bounce = new T.DirectionalLight('#e5f0ff', .54)
+    bounce.position.set(5, 8, 8)
     scene.add(bounce)
   }
   return scene
@@ -536,64 +527,193 @@ function plantedIsland(parent, district) {
   if (district > 0) districtDetails(parent, district, -3.1, -10.42)
 }
 
-const LOT_Z = 3.96
+const LOT_Z = 7.51
 
-function gameScenery(group, level) {
-  const terminal = surface('plaza:' + level.district, '#d0c6ae', 3.8, 3.8, true)
-  const asphalt = surface('asphalt:' + level.district, ['#717f97', '#828696', '#727a9a', '#777496'][level.district], 4.4, 4.1)
-  floor(group, 14, 23, -1, -.08, '#70a890')
-  floor(group, 12.95, 9.55, -7.66, .012, terminal)
-  box(group, 12.75, .18, 2.18, '#f1dcb4', 0, -.012, BAY_Z, .14)
-  box(group, 12.74, .16, 1.96, '#405267', 0, .025, BAY_Z, .14)
+function groundShape(width, depth, radius, z) {
+  const shape = new T.Shape()
+  const x = -width / 2
+  const y = -depth / 2
+  shape.moveTo(x + radius, y)
+  shape.lineTo(x + width - radius, y)
+  shape.quadraticCurveTo(x + width, y, x + width, y + radius)
+  shape.lineTo(x + width, y + depth - radius)
+  shape.quadraticCurveTo(x + width, y + depth, x + width - radius, y + depth)
+  shape.lineTo(x + radius, y + depth)
+  shape.quadraticCurveTo(x, y + depth, x, y + depth - radius)
+  shape.lineTo(x, y + radius)
+  shape.quadraticCurveTo(x, y, x + radius, y)
+  const mesh = new T.ShapeGeometry(shape, 14)
+  const position = mesh.getAttribute('position')
+  const uv = mesh.getAttribute('uv')
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, position.getX(i) / width + .5, position.getY(i) / depth + .5)
+  mesh.rotateX(-Math.PI / 2)
+  mesh.translate(0, 0, z)
+  return mesh
+}
 
-  for (const side of [-1, 1]) {
-    path(group, side, 1.48, '#f9dfad', .044)
-    path(group, side, 1.28, '#5f7980', .059)
-    for (const t of [.22, .50, .79]) {
-      const point = inletCurve(side).getPointAt(t)
-      cylinder(group, .048, .04, '#ffe4a3', point.x + side * .60, .093, point.z)
-    }
+function slab(group, width, depth, radius, z, y, material) {
+  const key = ['slab', width, depth, radius, z].join(':')
+  return add(group, geometry(key, () => groundShape(width, depth, radius, z)), material, 0, y)
+}
+
+function roadMaterial(name, colors, repeatX, repeatZ) {
+  if (materials.has(name)) return materials.get(name)
+  const canvas = document.createElement('canvas')
+  const resolution = 512
+  canvas.width = canvas.height = resolution
+  const ctx = canvas.getContext('2d')
+  const blend = ctx.createLinearGradient(0, 0, resolution, resolution)
+  blend.addColorStop(0, colors[0])
+  blend.addColorStop(1, colors[1])
+  ctx.fillStyle = blend
+  ctx.fillRect(0, 0, resolution, resolution)
+  let seed = 2126
+  const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296)
+  for (let i = 0; i < 15500; i++) {
+    const x = random() * resolution
+    const y = random() * resolution
+    ctx.fillStyle = random() > .46 ? '#d9dae116' : '#3234441b'
+    ctx.fillRect(x, y, .45 + random() * .8, .5 + random() * .75)
   }
-  ring(group, -.78, .79, '#fff0cd', .050)
-  ring(group, -.65, .66, '#6c898b', .066)
-  ring(group, -.54, .55, '#6d858d', .071)
+  const texture = new T.CanvasTexture(canvas)
+  texture.colorSpace = T.SRGBColorSpace
+  texture.wrapS = texture.wrapT = T.RepeatWrapping
+  texture.repeat.set(repeatX, repeatZ)
+  const material = new T.MeshBasicMaterial({ map: texture, toneMapped: false })
+  materials.set(name, material)
+  return material
+}
+
+const lanternGlow = new T.MeshBasicMaterial({ color: '#ffe8a5', toneMapped: false })
+function dockLantern(group, x, z) {
+  shadow(group, x + .11, z + .19, .28, .29, .094)
+  const metal = '#394557'
+  cylinder(group, .19, .07, metal, x, .15, z, .14)
+  cylinder(group, .115, .14, metal, x, .23, z, .056)
+  cylinder(group, .038, 1.01, metal, x, .80, z)
+  cylinder(group, .088, .06, metal, x, 1.28, z, .103)
+  cylinder(group, .084, .24, lanternGlow, x, 1.39, z, .126)
+  cylinder(group, .152, .104, metal, x, 1.53, z, .077)
+  ball(group, .060, metal, x, 1.60, z)
+}
+
+function flowerPot(group, x, z) {
+  cylinder(group, .38, .21, '#c9b4b8', x, .166, z, .45)
+  cylinder(group, .45, .062, '#ead5cf', x, .286, z)
+  ball(group, .389, '#588534', x, .32, z, .38)
+  const blossoms = ['#f67ea9', '#ed5b98', '#ffbccc', '#fbe1a2']
+  for (let i = 0; i < 17; i++) {
+    const spread = .11 + (i % 4) * .079
+    const dx = Math.sin(i * 2.3999) * spread
+    const dz = Math.cos(i * 2.3999) * spread
+    const top = .50 + Math.cos(i * 2.1) * .083
+    ball(group, .078, '#50812f', x + dx * 1.17, .43, z + dz * 1.17, .61)
+    ball(group, .067 + (i % 3) * .012, blossoms[i % 4], x + dx, top, z + dz, .77)
+    ball(group, .020, '#fff2b3', x + dx, top + .046, z + dz)
+  }
+}
+
+const roadLine = new T.MeshBasicMaterial({ color: '#eeeaf2', toneMapped: false })
+
+function parkFallback(group, level) {
+  const terminal = surface('plaza:' + level.district, '#d0bdae', 3.8, 3.8, true)
+  floor(group, 13.1, 10.4, -8.17, .012, terminal)
+  for (const side of [-1, 1]) {
+    path(group, side, 1.67, '#f6d9bd', .041)
+    path(group, side, 1.42, '#555e73', .054)
+    tree(group, side * 5.62, -5.6, .61, '#d46b96', .029)
+    flowers(group, side * 4.5, -4.65, 5, .052)
+    lamppost(group, side * 4.98, -4.23, .039, side > 0)
+    bench(group, side * 3.68, -4.08, .031)
+  }
+  ring(group, -.79, .79, '#fce1c7', .050)
+  ring(group, -.67, .69, '#58617a', .067)
   plantedIsland(group, level.district)
+}
 
-  box(group, 12.65, .082, .95, '#e2c697', 0, .038, -3.69, .11)
-  box(group, 12.70, .028, .065, '#fff0cb', 0, .095, -3.28, .006)
-  for (const side of [-1, 1]) {
-    lamppost(group, side * 5.49, -4.11, .045, side > 0)
-    tree(group, side * 5.72, -5.61, .53, '#45a974', .029)
-    flowers(group, side * 4.27, -5.03, 5, .06)
-    flowers(group, side * 3.48, -10.68, 4, .055)
-    cone(group, side * 5.71, -1.51, .06)
-  }
-  shelter(group, -5.20, -6.42, .45, .035)
-  bench(group, 4.84, -6.03, .04)
-  stationMarker(group, 5.54, -6.23, .68, .035)
-  lamppost(group, .04, -10.98, .02)
-  tree(group, .81, -10.55, .54, '#5dcc8a', .02)
-  tree(group, -.84, -10.52, .69, '#399471', .02)
+function apronRamp() {
+  const key = 'apron-fade'
+  if (materials.has(key)) return materials.get(key)
+  const canvas = document.createElement('canvas')
+  canvas.width = 2
+  canvas.height = 128
+  const ctx = canvas.getContext('2d')
+  const grad = ctx.createLinearGradient(0, 0, 0, 128)
+  grad.addColorStop(0, '#74789100')
+  grad.addColorStop(.47, '#747891')
+  grad.addColorStop(.83, '#747891')
+  grad.addColorStop(1, '#74789100')
+  ctx.fillStyle = grad
+  ctx.fillRect(0, 0, 2, 128)
+  const texture = new T.CanvasTexture(canvas)
+  texture.colorSpace = T.SRGBColorSpace
+  const material = new T.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, toneMapped: false })
+  materials.set(key, material)
+  return material
+}
 
-  box(group, 12.67, .10, 12.42, '#b8cad0', 0, -.02, LOT_Z, .14)
-  floor(group, 12.33, 12.18, LOT_Z, .042, asphalt)
+function gameScenery(group) {
+  const apron = roadMaterial('road-apron', ['#767b95', '#70748d'], 1, 1)
+  const dock = roadMaterial('road-dock', ['#50566b', '#636a81'], 1, 1)
+  const lot = roadMaterial('road-lot', ['#626780', '#757a94'], 1, 1)
+  floor(group, 13.4, 18.58, 5.78, .012, apron)
+  slab(group, 11.82, 3.99, .83, -1.52, .038, '#8e8795')
+  slab(group, 11.65, 3.82, .81, -1.53, .041, '#e4cfc9')
+  slab(group, 11.25, 3.57, .73, -1.43, .049, dock)
+  floor(group, 11.32, .91, .23, .054, apronRamp())
+  // The lower parking court is framed like a miniature tiled curb.
+  slab(group, 12.26, 12.89, .88, 8.42, .044, '#434b63')
+  slab(group, 12.20, 12.76, .83, 8.40, .056, '#b2a8b7')
+  slab(group, 12.09, 12.64, .79, 8.43, .063, '#e4ccd1')
+  slab(group, 11.79, 12.35, .71, 8.39, .070, lot)
+
+  for (const z of [.45, 1.95, 13.24]) {
+    for (let i = -7; i <= 7; i++) box(group, .45, .014, .033, roadLine, i * .84, .085, z, .005)
+  }
   for (const side of [-1, 1]) {
-    for (let z = -.78; z < 9.4; z += 1.02) {
-      box(group, .05, .014, .42, '#bacccb', side * 5.56, .050, z, .009)
+    for (let z = 2.30; z < 13.0; z += .94) {
+      box(group, .040, .014, .43, roadLine, side * 5.72, .084, z, .005)
     }
-    cone(group, side * 5.65, 8.78, .068)
-    cone(group, side * 5.65, 9.20, .068)
-    cylinder(group, .23, .03, '#586773', side * 5.15, .046, 8.98)
-    for (let i = 0; i < 6; i++) {
-      box(group, .23, .014, .72, '#d0d6c5', side * (4.54 + i * .215), .054, -1.12, .01)
-    }
+    cone(group, side * 5.82, 2.31, .074)
+    cone(group, side * 5.81, 13.12, .074)
+    dockLantern(group, side * 5.58, -.74)
+    flowerPot(group, side * 6.10, -2.66)
   }
-  for (let z = -.10; z < 9.1; z += 3.04) {
-    for (let x = -4.09; x < 4.2; x += 1.36) {
-      box(group, .31, .012, .049, '#a7b5bc', x, .049, z, .007)
-    }
+  for (const [x, z] of [[-2.73, 6.44], [2.86, 6.74], [-4.19, 9.28], [-3.91, 11.6], [-2.57, 12.47],
+    [-.72, 12.41], [1.95, 12.41], [3.60, 12.37], [3.92, 10.73]]) {
+    box(group, .32, .012, .034, roadLine, x, .084, z, .005)
   }
-  for (let i = -5; i <= 5; i++) box(group, .54, .014, .053, '#bfd0d0', i * .91, .051, 9.69, .006)
+}
+
+const bayStyles = new Map()
+
+function bayMaterial(accent, locked) {
+  const key = accent + ':' + locked
+  if (bayStyles.has(key)) return bayStyles.get(key)
+  const canvas = document.createElement('canvas')
+  canvas.width = 128
+  canvas.height = 256
+  const ctx = canvas.getContext('2d')
+  ctx.beginPath()
+  ctx.roundRect(9, 10, 110, 236, 18)
+  const fill = ctx.createLinearGradient(0, 0, 93, 245)
+  fill.addColorStop(0, locked ? '#343747' : '#384252')
+  fill.addColorStop(1, locked ? '#575c71' : '#566178')
+  ctx.fillStyle = fill
+  ctx.fill()
+  ctx.lineWidth = locked ? 2.3 : 3.6
+  ctx.strokeStyle = accent
+  if (locked) ctx.setLineDash([8, 5])
+  else {
+    ctx.shadowBlur = 9
+    ctx.shadowColor = accent
+  }
+  ctx.stroke()
+  const texture = new T.CanvasTexture(canvas)
+  texture.colorSpace = T.SRGBColorSpace
+  const material = new T.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, toneMapped: false })
+  bayStyles.set(key, material)
+  return material
 }
 
 function mergeScenery(group) {
@@ -639,8 +759,8 @@ export class World {
     })
     host.append(this.renderer.domElement)
     this.camera = new T.OrthographicCamera(-1, 1, 1, -1, .1, 90)
-    this.camera.position.set(...(level ? [0, 22, 13.7] : [13, 15.7, 17]))
-    this.camera.lookAt(0, 0, level ? -.97 : 0)
+    this.camera.position.set(...(level ? [0, 24, 17.4] : [13, 15.7, 17]))
+    this.camera.lookAt(0, 0, level ? 1.47 : 0)
     this.buses = new T.Group()
     this.platforms = new T.Group()
     this.scenery = new T.Group()
@@ -651,9 +771,24 @@ export class World {
     if (level) {
       this.cellX = Math.min(10.4 / level.width, 1.37)
       this.cellZ = Math.min(10.71 / level.height, 1.35)
-      gameScenery(this.scenery, level)
+      gameScenery(this.scenery)
       mergeScenery(this.scenery)
-      this.crowd = new Crowd(this.scene, level, models.crowd)
+      this.plaza = document.createElement('img')
+      this.plaza.className = 'plaza-art'
+      this.plaza.alt = ''
+      this.plaza.dataset.district = level.district
+      this.plaza.addEventListener('error', () => {
+        if (this.disposed) return
+        this.plaza.remove()
+        const fallback = new T.Group()
+        parkFallback(fallback, level)
+        mergeScenery(fallback)
+        this.scenery.add(fallback)
+        this.render()
+      }, { once: true })
+      this.plaza.src = root + 'art/blumenpark.webp'
+      host.prepend(this.plaza)
+      this.crowd = new Crowd(this.scene, level)
       this.updateState(state)
     } else heroScenery(this.scenery, models)
     this.observer = new ResizeObserver(() => this.resize())
@@ -668,7 +803,7 @@ export class World {
     const aspect = width / height
     const hero = Math.max(14.8 / aspect, 10.95)
     const viewWidth = this.level ? 12.24 : hero * aspect
-    const viewHeight = this.level ? 18.50 : hero
+    const viewHeight = this.level ? 21.62 : hero
     this.camera.left = -viewWidth / 2
     this.camera.right = viewWidth / 2
     this.camera.top = viewHeight / 2
@@ -736,36 +871,35 @@ export class World {
   }
 
   slotPoint(index) {
-    return new T.Vector3(bayX(index), .18, BAY_Z)
+    return new T.Vector3(bayX(index), .109, BAY_Z)
   }
 
-  paintBays(places) {
-    if (this.openBays === places) return
-    this.openBays = places
+  paintBays(state) {
+    const stamp = [state.places, ...state.parked.map(bay => bay?.id)].join(':')
+    if (this.openBays === stamp) return
+    this.openBays = stamp
     this.bays.clear()
+    const tile = geometry('bay-tile', () => {
+      const plane = new T.PlaneGeometry(1.36, 2.76)
+      plane.rotateX(-Math.PI / 2)
+      return plane
+    })
     for (let i = 0; i < BAY_COUNT; i++) {
-      const bay = new T.Group()
+      const locked = i >= state.places
+      const vehicle = this.level.buses[state.parked[i]?.id]
+      const color = vehicle ? COLORS[vehicle.color].hex : locked ? '#d4ced7' : '#c8eaff'
+      const bay = add(this.bays, tile, bayMaterial(color, locked))
       bay.position.copy(this.slotPoint(i))
+      bay.position.z += .04
       bay.rotation.y = BAY_ANGLE
-      const open = i < places
-      box(bay, 1.14, .045, 1.69, open ? '#f1d79e' : '#657282', 0, -.045, 0, .10)
-      box(bay, .99, .052, 1.53, open ? '#346376' : '#35465a', 0, -.023, 0, .095)
-      box(bay, .78, .055, .09, open ? '#83d2bb' : '#bf945e', 0, .005, -.70, .024)
-      if (!open) {
-        for (let stripe = -2; stripe <= 2; stripe++) {
-          const line = box(bay, .79, .012, .045, '#5b6370', 0, .014, stripe * .19, .005)
-          line.rotation.y = -.28
-        }
-      }
-      this.bays.add(bay)
     }
   }
 
   platformVehicle(bus, slot) {
-    const dims = { car: [1.15, .56, .42], van: [1.34, .61, .55], bus: [1.54, .66, .61] }[bus.type]
+    const dims = { car: [1.72, .79, .56], van: [2.06, .84, .73], bus: [2.30, .87, .79] }[bus.type]
     const parked = vehicle(this.models, bus.color, dims[0], dims[1], 0, false, this.showSymbols, bus.type, dims[2])
     parked.position.copy(this.slotPoint(slot))
-    parked.rotation.y = BAY_ANGLE
+    parked.rotation.y = BAY_ANGLE + Math.PI
     this.platforms.add(parked)
     return parked
   }
@@ -787,7 +921,7 @@ export class World {
       }
     }
 
-    this.paintBays(state.places)
+    this.paintBays(state)
     for (const [id, object] of this.parkedMeshes) {
       if (state.parked.some(bay => bay?.id === id)) continue
       this.parkedMeshes.delete(id)
@@ -808,12 +942,12 @@ export class World {
     const direction = DIRECTIONS[bus.direction]
     const edge = start.clone()
     if (direction.x) edge.x = direction.x * 5.70
-    if (direction.y) edge.z = direction.y > 0 ? 9.53 : -1.44
+    if (direction.y) edge.z = direction.y > 0 ? 13.85 : 2.20
     const slot = this.slotPoint(slotIndex)
     const lane = (direction.x || Math.sign(edge.x) || 1) * 5.70
     const points = [start, edge]
     if (direction.y) points.push(new T.Vector3(lane, .13, edge.z))
-    points.push(new T.Vector3(lane, .16, -1.32), new T.Vector3(slot.x + .23, .17, -1.29), slot)
+    points.push(new T.Vector3(lane, .16, .62), new T.Vector3(slot.x + .32, .17, .60), slot)
     const path = new T.CurvePath()
     for (let i = 1; i < points.length; i++) {
       if (points[i].distanceToSquared(points[i - 1]) > .0001) path.add(new T.LineCurve3(points[i - 1], points[i]))
@@ -886,5 +1020,6 @@ export class World {
     this.renderer.dispose()
     this.renderer.forceContextLoss()
     this.renderer.domElement.remove()
+    this.plaza?.remove()
   }
 }

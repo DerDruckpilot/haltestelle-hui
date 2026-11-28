@@ -3,7 +3,7 @@ import test from 'node:test'
 import { blockers, getLevel, LEVELS, onBoard, VEHICLES } from '../src/game.js'
 import { balance, buyPlace, defaults, nextLevel, placesFor, readData, writeData } from '../src/storage.js'
 import { copyTraffic, createTraffic, dispatch, freeBay, loadTraffic, serializeTraffic, settleTraffic, tickTraffic, trafficHint } from '../src/traffic.js'
-import { WALK_SPEED, walkAt } from '../src/walkway.js'
+import { BAY_COUNT, BAY_Z, WALK_SPEED, walkAt } from '../src/walkway.js'
 
 test('all 20 expanded levels can be won with three spaces while people circulate and refill from both sides', () => {
   assert.equal(LEVELS.length, 20)
@@ -126,4 +126,25 @@ test('saved rounds from both older layouts retain passengers, parking and undo',
   assert.equal(restored.profiles[0].stars[1], 3)
   assert.equal(restored.profiles[1].run.layout, 1)
   assert.equal(restored.profiles[1].run.traffic.boarded, 4)
+})
+
+
+test('six-bay saves retain active boarding when the seventh bay is added', () => {
+  const level = { count: 2, queue: [0, 0, 0, 0, 1, 1], buses: [
+    { id: 0, seats: 4, color: 0, cells: [], travel: [] },
+    { id: 1, seats: 2, color: 1, cells: [], travel: [] },
+  ] }
+  const state = createTraffic(level, 6)
+  const { slot } = dispatch(level, state, 1)
+  state.parked[slot].arriving = false
+  tickTraffic(level, state, .04)
+  const data = serializeTraffic(state)
+  data.parked.pop()
+  const saved = loadTraffic(level, data, 6)
+  assert.equal(saved.parked.length, BAY_COUNT)
+  assert.equal(saved.places, 6)
+  assert.equal(saved.parked[slot].reserved, 2)
+  assert.equal(saved.boarding[0].path.points.at(-1).z, BAY_Z + .03)
+  tickTraffic(level, saved, 25)
+  assert.equal(saved.boarded, 2)
 })

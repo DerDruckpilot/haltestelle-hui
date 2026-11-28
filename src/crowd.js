@@ -1,11 +1,14 @@
 import {
   CatmullRomCurve3, Color, DynamicDrawUsage, InstancedMesh, MeshBasicMaterial,
-  MeshStandardMaterial, Object3D, SphereGeometry, Vector3,
+  MeshStandardMaterial, Object3D, PlaneGeometry, CanvasTexture, Vector3,
 } from 'three'
 import { COLORS } from './game.js'
+import { passengerForm } from './miniatures.js'
 import { CROWD_LIMIT, FEEDER_GAP, FEEDER_START, INLET_VISIBLE, WALK_SPEED, inletPoints, inletPosition, ringPosition, walkAt } from './walkway.js'
 
 const ink = COLORS.map(color => new Color(color.hex))
+const fabrics = ink.map(color => color.clone().multiplyScalar(.52))
+const skin = ['#f1be90', '#bd7b52', '#e1a374', '#805135'].map(color => new Color(color))
 const curves = [-1, 1].map(side => new CatmullRomCurve3(inletPoints(side).map(({ x, z }) => new Vector3(x, 0, z))))
 export const inletCurve = side => curves[side < 0 ? 0 : 1]
 
@@ -23,7 +26,7 @@ class CrowdPart {
   add(matrix, color) {
     const index = this.mesh.count++
     this.mesh.setMatrixAt(index, matrix)
-    if (this.colored) this.mesh.setColorAt(index, ink[color])
+    if (this.colored) this.mesh.setColorAt(index, color)
   }
 
   commit() {
@@ -38,19 +41,42 @@ class CrowdPart {
   }
 }
 
-const capGeometry = new SphereGeometry(1, 10, 7)
-capGeometry.scale(.415, .25, .41)
-capGeometry.translate(0, 1.92, -.015)
+const forms = passengerForm()
+const shadowShape = new PlaneGeometry(1.25, .84)
+shadowShape.rotateX(-Math.PI / 2)
+let shadowTexture
+
+function personShadow() {
+  if (!shadowTexture) {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 48
+    const ctx = canvas.getContext('2d')
+    const gradient = ctx.createRadialGradient(24, 24, 3, 24, 24, 24)
+    gradient.addColorStop(0, '#10172684')
+    gradient.addColorStop(.53, '#10172649')
+    gradient.addColorStop(1, '#10172600')
+    ctx.fillStyle = gradient
+    ctx.fillRect(0, 0, 48, 48)
+    shadowTexture = new CanvasTexture(canvas)
+  }
+  return new MeshBasicMaterial({ map: shadowTexture, transparent: true, depthWrite: false })
+}
 
 export class Crowd {
-  constructor(scene, level, templates) {
+  constructor(scene, level) {
     this.level = level
-    this.parts = templates.map(template => ({
-      outfit: new CrowdPart(scene, template.outfit, new MeshStandardMaterial({ color: '#ffffff', roughness: .64 }), true),
-      person: new CrowdPart(scene, template.person, new MeshBasicMaterial({ map: template.map })),
-    }))
-    this.caps = new CrowdPart(scene, capGeometry, new MeshStandardMaterial({ color: '#ffffff', roughness: .60 }), true)
-    this.all = [...this.parts.flatMap(item => [item.outfit, item.person]), this.caps]
+    const cloth = () => new MeshStandardMaterial({ color: '#ffffff', roughness: .63 })
+    const solid = color => new MeshStandardMaterial({ color, roughness: .68 })
+    this.parts = {
+      shirt: new CrowdPart(scene, forms.shirt, cloth(), true),
+      pants: new CrowdPart(scene, forms.pants, cloth(), true),
+      skin: new CrowdPart(scene, forms.skin, cloth(), true),
+      hair: new CrowdPart(scene, forms.hair, solid('#49342b')),
+      cap: new CrowdPart(scene, forms.cap, cloth(), true),
+      shoe: new CrowdPart(scene, forms.shoe, solid('#232a3b')),
+      shadow: new CrowdPart(scene, shadowShape, personShadow()),
+    }
+    this.all = Object.values(this.parts)
     this.object = new Object3D()
     this.point = {}
     this.feederDistances = new Map()
@@ -91,15 +117,25 @@ export class Crowd {
   }
 
   add(id, time, moving) {
-    this.object.position.set(this.point.x, .11 + (moving ? Math.sin(time * 11 + id * .91) * .021 : 0), this.point.z)
-    this.object.rotation.y = this.point.yaw
-    this.object.scale.setScalar(.218)
-    this.object.updateMatrix()
     const color = this.level.queue[id]
-    const member = this.parts[id % this.parts.length]
-    member.person.add(this.object.matrix, color)
-    member.outfit.add(this.object.matrix, color)
-    this.caps.add(this.object.matrix, color)
+    const walk = moving ? Math.sin(time * 10 + id * .91) * .020 : 0
+    const size = id % 4 === 0 ? .327 : .307
+    this.object.position.set(this.point.x + .036, .107, this.point.z + .091)
+    this.object.rotation.set(0, 0, 0)
+    this.object.scale.set(size * 1.27, size, size * 1.34)
+    this.object.updateMatrix()
+    this.parts.shadow.add(this.object.matrix)
+    this.object.position.set(this.point.x, .11 + walk, this.point.z)
+    this.object.rotation.y = this.point.yaw
+    this.object.rotation.z = moving ? .038 * Math.sin(time * 10 + id) : 0
+    this.object.scale.setScalar(size)
+    this.object.updateMatrix()
+    this.parts.skin.add(this.object.matrix, skin[id % skin.length])
+    this.parts.shirt.add(this.object.matrix, ink[color])
+    this.parts.pants.add(this.object.matrix, fabrics[color])
+    this.parts.hair.add(this.object.matrix)
+    this.parts.cap.add(this.object.matrix, ink[color])
+    this.parts.shoe.add(this.object.matrix)
   }
 
   destroy() {

@@ -14,9 +14,9 @@ Spielstände und Einstellungen bleiben im jeweiligen Browser beziehungsweise in 
 
 - Ein Fahrzeug fährt in Richtung seines Dachpfeils, wenn der Weg frei ist. Kleinwagen haben 8, Kleinbusse 16 und Stadtbusse 28 Plätze.
 - Alle Fahrgäste auf dem unteren Abschnitt des Rundlaufs können zu einem Fahrzeug ihrer Farbe abbiegen, sobald ein Sitz frei ist. Beim Abbiegen und Nachrücken von beiden Seiten behalten sie ihre Gehgeschwindigkeit.
-- Ein volles Fahrzeug fährt los und gibt seinen Stellplatz frei. Die Anzeige am Stellplatz zählt noch freie Sitze.
-- Jedes Profil startet mit drei Stellplätzen. Ein erstmals gelöstes Level bringt 40 Münzen. Über die Münzanzeige oder einen gesperrten Stellplatz kannst du drei weitere Plätze für 80, 140 und 220 Münzen freischalten. Bereits gelöste Level zählen beim Update mit.
-- Sind alle Stellplätze blockiert, hilft **Zurück**. **Tipp** markiert einen sinnvollen Zug. Es gibt kein Zeitlimit.
+- Ein volles Fahrzeug fährt los und gibt seinen Stellplatz frei. Die Nummer eines belegten Stellplatzes übernimmt die Fahrzeugfarbe. Seine Beschriftung nennt die freien Sitze.
+- Jedes Profil startet mit drei Stellplätzen. Ein erstmals gelöstes Level bringt 40 Münzen. Über **Pause → Stellplätze** oder einen gesperrten Stellplatz kannst du vier weitere Plätze für 80, 140, 220 und 320 Münzen freischalten. Bereits gelöste Level zählen beim Update mit.
+- Sind alle Stellplätze blockiert, hilft **Zurück**. **Pause → Tipp** markiert einen sinnvollen Zug. Es gibt kein Zeitlimit.
 
 ## Lokal entwickeln
 
@@ -34,6 +34,25 @@ Der Offline-Modus ist im Produktions-Build aktiv. Für die Browserprüfungen bei
 
 ## 3D-Modelle und Schriften
 
-- **Fahrzeuge von Innerscene** — [Kleinwagen](https://www.innerscene.com/tools/library/3d-parts/low-poly-city-car-6f062e21), [Kleinbus](https://www.innerscene.com/tools/library/3d-parts/minibus-8-m-8f4e1345) und [Stadtbus](https://www.innerscene.com/tools/library/3d-parts/low-poly-city-bus-49c04273), [CC0](https://creativecommons.org/publicdomain/zero/1.0/). Im Spiel eingefärbt, skaliert und mit Dachsymbolen versehen.
+- **Fahrzeuge von Innerscene** — [Kleinwagen](https://www.innerscene.com/tools/library/3d-parts/low-poly-city-car-6f062e21), [Kleinbus](https://www.innerscene.com/tools/library/3d-parts/minibus-8-m-8f4e1345) und [Stadtbus](https://www.innerscene.com/tools/library/3d-parts/low-poly-city-bus-49c04273), [CC0](https://creativecommons.org/publicdomain/zero/1.0/). Für die Szene im Hauptmenü eingefärbt und skaliert.
 - **Fahrgäste** — [Blocky Characters 2.0 von Kenney](https://kenney.nl/assets/blocky-characters), CC0. Modelle A und B mit eingefärbten Oberteilen. Originaler Lizenztext unter `public/models/`.
 - **Schriften** — Bricolage Grotesque und Nunito, SIL Open Font License 1.1. Lizenztexte unter `public/fonts/`.
+
+### Blumenpark-Kulisse und Spielfiguren
+
+Die Kulisse liegt als [blumenpark.webp](public/art/blumenpark.webp) vor. Sie wurde mit ImageGen im eingebauten Modus aus der mitgelieferten Haltestelle-Hui-Gestaltung abgeleitet.
+
+<details>
+<summary>ImageGen-Prompts</summary>
+
+Parkbereich aus der Vorlage ableiten
+
+> Use case: precise-object-edit, for a static game art plate of the user's own game Haltestelle Hui. Edit the reference image. Match the reference at exactly the same framing, geometry, positions, lighting and color. Preserve the pink blossom trees, stone plaza, ring, round fountain with blue water, tiny white daisies, planted pots, wood benches and lamp posts wherever they are in the reference. Remove all miniature human figures from the plaza, ring and the two curving side walkways, filling their positions only with the underlying uninterrupted charcoal smooth stone and greenery. Remove all vehicles, numbers, UI, parking outlines and road from the deliverable by framing the output as only the park section, edge-to-edge (the original image's pixel rectangle x 0 to 589, y 134 to 454). Wide landscape aspect ratio of 589:320 or as close as possible. The bottom edge is just below the lower benches and all the way across the light pink paver floor; no asphalt at the bottom. Top edge cuts through the streetlamps and flower tops as in the original rectangle. No added content, no borders, no text, no visible people. On the output normalized x/y coordinate rectangle, the center of the fountain water is at x .50 y .49; the outside of the oval ring extends to x .176 and .824, bottom y .94 and top y .16. Both feeder sidewalks curve from the upper corners across to the left and right sides of the ring as in the reference. Beautifully detailed original polished 3D toy town art, little soft shadows, high clarity. Retain those original anchors and crop tightly.
+
+Seitliche Wege präzisieren
+
+> Precise object edit. Image 1 is the edit target. Image 2 is the original map-layout reference. Preserve the exact landscape framing and all parts of Image 1, including the complete dark oval, fountain, trees, paving, statues, flowerpots, lamps, benches and their positions. Make only two local changes: in Image 1 the long curved grassy bed behind the left cherry trees must have a wide dark blue-gray asphalt footpath through it, and the matching grassy bed on the right must have the same continuous footpath through it. Each of these two paths begins cut off by the top edge between x 3% and 11% (left) and x 89% and 97% (right). The paths begin heading downward and curve toward the oval. Connect the left path seamlessly into the oval on its upper-left side at x 24% y 40% and right path into the upper-right side x 76% y 40%, exactly like the connected layout in Image 2. Replace only the narrow strip of grass and obstructing curb needed to connect the asphalt. The feeder paths are the same dark bluish asphalt as the oval, with narrow pink marble kerbs. Match the wide landscape aspect ratio and the positions of all elements in Image 1, no people, no labels, no cars, no standalone UI.
+
+</details>
+
+Die Spielfahrzeuge und Fahrgäste werden aus den parametrischen 3D-Formen in [miniatures.js](src/miniatures.js) gerendert und beruhen auf dem Farb- und Formstil der Vorlage. Die bisher lizenzierten 3D-Modelle werden weiterhin im Hauptmenü verwendet.
