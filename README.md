@@ -5,7 +5,7 @@ Haltestelle Hui! ist ein eigenständiges 3D-Bus-Puzzle auf Deutsch. Es hat 20 Le
 ## Auf dem iPhone
 
 1. [Haltestelle Hui!](https://derdruckpilot.github.io/haltestelle-hui/) in Safari öffnen. Die öffentliche Spielfassung ist ohne Anmeldung erreichbar.
-2. **Teilen → Zum Home-Bildschirm** wählen. Wenn Safari **Als Web-App öffnen** anbietet, die Option aktivieren und auf **Hinzufügen** tippen.
+2. **Teilen → Zu Home-Bildschirm hinzufügen** wählen. Wenn Safari **Als Web-App öffnen** anbietet, die Option aktivieren und auf **Hinzufügen** tippen.
 3. Das Spiel einmal bei bestehender Internetverbindung vom Home-Bildschirm aus öffnen, damit die Web-App ihre Offline-Dateien ablegen kann.
 
 Spielstände und Einstellungen bleiben im jeweiligen Browser beziehungsweise in der installierten Web-App. Jedes Profil hat seinen eigenen Fortschritt und eigene Einstellungen. Die Web-App speichert beides auf dem Gerät. Wer schon über die [bisherige Spieladresse](https://haltestelle-hui.creamy-mint-9630.chatgpt.site) spielt, findet seinen vorhandenen Spielstand weiterhin dort. Jede Spieladresse hat ihren eigenen Speicher. Begonnene Fahrten aus der ersten Version behalten beim Fortsetzen ihr altes Rätsel. **Neu starten** lädt die erweiterte Runde.

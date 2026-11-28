@@ -351,7 +351,19 @@ function stepGame(time) {
     if (!busy && (state.boarding.length || state.entering.length)) resolveTraffic()
     return
   }
-  const events = tickTraffic(level, state, Math.min(.095, elapsed / 1000))
+  // Keep walking speed independent of rendering and check turns between slower frames.
+  let remaining = Math.min(1, elapsed / 1000)
+  let events
+  while (remaining > 0 && state.result === 'playing') {
+    const step = Math.min(.075, remaining)
+    const recent = tickTraffic(level, state, step)
+    if (recent) {
+      events ??= { boarded: 0, departures: [] }
+      events.boarded += recent.boarded
+      for (const vehicle of recent.departures) events.departures.push(vehicle)
+    }
+    remaining -= step
+  }
   if (events) handleTraffic(events)
   if (!modal) world?.paintCrowd(state)
 }
