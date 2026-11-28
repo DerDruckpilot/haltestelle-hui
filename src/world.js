@@ -5,7 +5,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { COLORS, DIRECTIONS, DISTRICTS, onBoard, VEHICLES } from './game.js'
 import { toyVehicle } from './miniatures.js'
 import { Crowd, inletCurve } from './crowd.js'
-import { BAY_ANGLE, BAY_COUNT, BAY_Z, TERMINAL, bayX } from './walkway.js'
+import { PlazaEffects } from './plaza-effects.js'
+import { BAY_ANGLE, BAY_COUNT, BAY_Z, SCENE_FRAME, TERMINAL, bayX, ringBoundary } from './walkway.js'
 
 const loader = new GLTFLoader()
 const root = import.meta.env.BASE_URL
@@ -451,10 +452,9 @@ function ring(parent, inner, outer, ink, height) {
     const vertices = []
     const indices = []
     for (let i = 0; i <= 80; i++) {
-      const angle = i * Math.PI * 2 / 80
-      for (const thickness of [inner, outer]) {
-        vertices.push(Math.sin(angle) * (TERMINAL.xRadius + thickness), 0,
-          TERMINAL.z + Math.cos(angle) * (TERMINAL.zRadius + thickness))
+      for (const lane of [inner, outer]) {
+        const point = ringBoundary(i / 80, lane)
+        vertices.push(point.x, 0, point.z)
       }
       if (i < 80) {
         const n = i * 2
@@ -502,7 +502,7 @@ function plantedIsland(parent, district) {
   const { z } = TERMINAL
   const theme = DISTRICTS[district]
   const lawn = ball(parent, 1, theme.turf, 0, .015, z, .11)
-  lawn.scale.set(2.67, .15, 1.86)
+  lawn.scale.set(2.26, .15, 1.63)
   const plant = district === 3 ? '#9371c7' : '#398f67'
   tree(parent, -1.66, z - .59, .68, plant, .13)
   tree(parent, 1.53, z + .63, .52, plant, .12)
@@ -626,8 +626,8 @@ function parkFallback(group, level) {
     lamppost(group, side * 4.98, -4.23, .039, side > 0)
     bench(group, side * 3.68, -4.08, .031)
   }
-  ring(group, -.79, .79, '#fce1c7', .050)
-  ring(group, -.67, .69, '#58617a', .067)
+  ring(group, 0, 1, '#fce1c7', .050)
+  ring(group, .055, .945, '#58617a', .067)
   plantedIsland(group, level.district)
 }
 
@@ -733,6 +733,35 @@ function mergeScenery(group) {
   }
 }
 
+function drivingCurve(waypoints) {
+  const points = waypoints.filter((point, i) => i === 0 || point.distanceToSquared(waypoints[i - 1]) > .0001)
+  const curve = new T.CurvePath()
+  let previous = points[0]
+  for (let i = 1; i < points.length - 1; i++) {
+    const [a, b, c] = points.slice(i - 1, i + 2)
+    const radius = Math.min(.34, a.distanceTo(b) * .26, c.distanceTo(b) * .26)
+    const before = b.clone().lerp(a, radius / b.distanceTo(a))
+    const after = b.clone().lerp(c, radius / b.distanceTo(c))
+    if (previous.distanceToSquared(before) > .0001) curve.add(new T.LineCurve3(previous, before))
+    curve.add(new T.QuadraticBezierCurve3(before, b, after))
+    previous = after
+  }
+  const end = points.at(-1)
+  if (previous.distanceToSquared(end) > .0001) curve.add(new T.LineCurve3(previous, end))
+  return curve
+}
+
+function travelProgress(time) {
+  const ramp = .15
+  if (time < ramp) return time ** 2 / (2 * ramp * (1 - ramp))
+  if (time > 1 - ramp) return 1 - (1 - time) ** 2 / (2 * ramp * (1 - ramp))
+  return (time - ramp / 2) / (1 - ramp)
+}
+
+function turnToward(from, to, amount) {
+  return from + Math.atan2(Math.sin(to - from), Math.cos(to - from)) * amount
+}
+
 export class World {
   constructor(host, models, { level, state, reduceMotion = false, showSymbols = true, onFrame } = {}) {
     this.host = host
@@ -759,8 +788,8 @@ export class World {
     })
     host.append(this.renderer.domElement)
     this.camera = new T.OrthographicCamera(-1, 1, 1, -1, .1, 90)
-    this.camera.position.set(...(level ? [0, 24, 17.4] : [13, 15.7, 17]))
-    this.camera.lookAt(0, 0, level ? 1.47 : 0)
+    this.camera.position.set(...(level ? [0, SCENE_FRAME.cameraY, SCENE_FRAME.cameraZ] : [13, 15.7, 17]))
+    this.camera.lookAt(0, 0, level ? SCENE_FRAME.centerZ : 0)
     this.buses = new T.Group()
     this.platforms = new T.Group()
     this.scenery = new T.Group()
@@ -780,6 +809,8 @@ export class World {
       this.plaza.addEventListener('error', () => {
         if (this.disposed) return
         this.plaza.remove()
+        this.effects?.destroy()
+        this.effects = undefined
         const fallback = new T.Group()
         parkFallback(fallback, level)
         mergeScenery(fallback)
@@ -788,6 +819,7 @@ export class World {
       }, { once: true })
       this.plaza.src = root + 'art/blumenpark.webp'
       host.prepend(this.plaza)
+      this.effects = new PlazaEffects(host)
       this.crowd = new Crowd(this.scene, level)
       this.updateState(state)
     } else heroScenery(this.scenery, models)
@@ -802,8 +834,8 @@ export class World {
     if (!width || !height) return
     const aspect = width / height
     const hero = Math.max(14.8 / aspect, 10.95)
-    const viewWidth = this.level ? 12.24 : hero * aspect
-    const viewHeight = this.level ? 21.62 : hero
+    const viewWidth = this.level ? SCENE_FRAME.width : hero * aspect
+    const viewHeight = viewWidth / aspect
     this.camera.left = -viewWidth / 2
     this.camera.right = viewWidth / 2
     this.camera.top = viewHeight / 2
@@ -811,6 +843,7 @@ export class World {
     this.camera.updateProjectionMatrix()
     this.camera.updateMatrixWorld()
     this.renderer.setSize(width, height, false)
+    this.effects?.resize()
     this.render()
     this.onFrame?.(this)
   }
@@ -822,6 +855,7 @@ export class World {
   paintCrowd(state) {
     if (!this.crowd || this.contextLost) return
     this.crowd.draw(state, this.reduceMotion)
+    this.effects?.draw(state.clock, this.reduceMotion)
     this.render()
   }
 
@@ -948,17 +982,17 @@ export class World {
     const points = [start, edge]
     if (direction.y) points.push(new T.Vector3(lane, .13, edge.z))
     points.push(new T.Vector3(lane, .16, .62), new T.Vector3(slot.x + .32, .17, .60), slot)
-    const path = new T.CurvePath()
-    for (let i = 1; i < points.length; i++) {
-      if (points[i].distanceToSquared(points[i - 1]) > .0001) path.add(new T.LineCurve3(points[i - 1], points[i]))
-    }
+    const path = drivingCurve(points)
     this.driving = bus.id
     try {
-      await this.animate(420 + Math.min(190, path.getLength() * 9), progress => {
+      const travelTime = Math.max(1450, path.getLength() * 181)
+      await this.animate(travelTime, time => {
+        const progress = travelProgress(time)
         object.position.copy(path.getPoint(progress))
         const tangent = path.getTangent(progress)
-        object.rotation.y = Math.atan2(-tangent.x, -tangent.z)
-        object.scale.setScalar(1 - .32 * Math.max(0, (progress - .4) / .6))
+        const heading = Math.atan2(-tangent.x, -tangent.z)
+        object.rotation.y = turnToward(heading, BAY_ANGLE + Math.PI, Math.max(0, (progress - .83) / .17))
+        object.scale.setScalar(1 - .32 * Math.max(0, (progress - .65) / .35))
       })
     } finally {
       this.driving = undefined
@@ -971,12 +1005,14 @@ export class World {
     this.parkedMeshes.delete(id)
     const from = object.position.clone()
     const exit = slot < 3 ? -7 : 7
-    this.animate(430, progress => {
-      const back = Math.min(1, progress / .28)
-      const drive = Math.max(0, (progress - .18) / .82)
-      object.position.x = from.x + (exit - from.x) * drive
-      object.position.z = from.z + back * .97
-      object.rotation.y = BAY_ANGLE + ((exit < 0 ? Math.PI / 2 : -Math.PI / 2) - BAY_ANGLE) * back
+    const begin = object.rotation.y
+    const road = new T.Vector3(from.x + .44, from.y, from.z + 1.43)
+    const path = drivingCurve([from, road, new T.Vector3(exit, from.y, road.z)])
+    this.animate(Math.max(1050, path.getLength() * 174), time => {
+      const progress = travelProgress(time)
+      object.position.copy(path.getPoint(progress))
+      const tangent = path.getTangent(progress)
+      object.rotation.y = turnToward(begin, Math.atan2(-tangent.x, -tangent.z), Math.min(1, progress * 5))
     }).then(() => object.removeFromParent())
   }
 
@@ -1021,5 +1057,6 @@ export class World {
     this.renderer.forceContextLoss()
     this.renderer.domElement.remove()
     this.plaza?.remove()
+    this.effects?.destroy()
   }
 }

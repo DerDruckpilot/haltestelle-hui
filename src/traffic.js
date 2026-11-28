@@ -1,12 +1,11 @@
 import { blockers, onBoard, remaining } from './game.js'
-import { BAY_COUNT, FEEDER_START, RING_SIZE, WALK_SPEED, boardingPath, inletPoints, inletPosition, mergeIn, pathOf, ringPosition, walkAt } from './walkway.js'
+import { BAY_COUNT, BOARDING_SPEED, FEEDER_SPEED, RING_SIZE, ROUTE_VERSION, boardingPath, canBoard, enteringPath, mergeIn, pathOf, ringPosition, walkAt } from './walkway.js'
 
 export const START_PLACES = 3
 export const PLACE_PRICES = [80, 140, 220, 320]
 export const LEVEL_COINS = 40
 const bit = id => 1n << BigInt(id)
 const openLimit = value => Math.max(START_PLACES, Math.min(BAY_COUNT, value))
-const inletStarts = [inletPoints(-1)[0], inletPoints(1)[0]]
 const noRider = -1
 
 export function createTraffic(level, places = START_PLACES, legacy) {
@@ -20,7 +19,7 @@ export function createTraffic(level, places = START_PLACES, legacy) {
     mask: legacy?.mask ?? (1n << BigInt(level.count)) - 1n,
     boarded, places: openLimit(Math.max(places, prior.length)), parked, ring, clock: 0,
     next: [boarded + RING_SIZE, boarded + RING_SIZE + 1],
-    boarding: [], entering: [], result: 'playing',
+    boarding: [], entering: [], result: 'playing', routeVersion: ROUTE_VERSION,
   }
 }
 
@@ -47,7 +46,7 @@ function nextSide(level, state, seat) {
 
 const available = bay => bay && !bay.arriving && bay.left > bay.reserved
 const colorOf = (level, bay) => level.buses[bay.id].color
-const arrived = (walk, time) => walk.start + walk.path.distance / WALK_SPEED <= time
+const arrived = (walk, time, speed) => walk.start + walk.path.distance / speed <= time
 
 function status(level, state) {
   if (state.boarded === level.queue.length) return 'won'
@@ -66,7 +65,7 @@ export function tickTraffic(level, state, elapsed) {
   let changed = false
   const onTheWay = []
   for (const walk of state.boarding) {
-    if (!arrived(walk, state.clock)) {
+    if (!arrived(walk, state.clock, BOARDING_SPEED)) {
       onTheWay.push(walk)
       continue
     }
@@ -85,7 +84,7 @@ export function tickTraffic(level, state, elapsed) {
 
   const merging = new Set()
   state.entering = state.entering.filter(walk => {
-    if (arrived(walk, state.clock)) {
+    if (arrived(walk, state.clock, FEEDER_SPEED)) {
       state.ring[walk.seat] = walk.id
       changed = true
       return false
@@ -102,7 +101,7 @@ export function tickTraffic(level, state, elapsed) {
       const id = state.ring[seat]
       if (id !== noRider && ready) {
         ringPosition(seat, state.clock, point)
-        if (point.z < -5.48) continue
+        if (!canBoard(point)) continue
         const color = level.queue[id]
         const slot = state.parked.findIndex(bay => available(bay) && colorOf(level, bay) === color)
         if (slot < 0) continue
@@ -113,14 +112,12 @@ export function tickTraffic(level, state, elapsed) {
       } else if (id === noRider && feed && !merging.has(seat)) {
         const side = nextSide(level, state, seat)
         if (side < 0) continue
-        const { point, wait } = mergeIn(seat, state.clock, side)
+        const wait = mergeIn(seat, state.clock, side)
         if (wait > 5) continue
-        const entry = inletStarts[side]
-        const from = inletPosition(side, state.next[side], FEEDER_START)
-        const path = pathOf([from, entry, point])
-        const duration = path.distance / WALK_SPEED
-        if (wait > duration + .02 || wait < duration - Math.max(elapsed, .04) - .02) continue
-        state.entering.push({ id: state.next[side], side, seat, start: state.clock, path })
+        const path = enteringPath(side, state.next[side], seat)
+        const duration = path.distance / FEEDER_SPEED
+        if (wait > duration + .015 || wait < duration - Math.max(elapsed, .04) - .02) continue
+        state.entering.push({ id: state.next[side], side, seat, start: state.clock + wait - duration, path })
         state.next[side] += 2
         changed = true
       }
@@ -220,7 +217,7 @@ export function loadTraffic(level, saved, places) {
       !Number.isInteger(saved.boarded) || saved.boarded < 0 || saved.boarded > level.queue.length) return null
   const validRider = id => Number.isInteger(id) && id >= 0 && id < level.queue.length
   const validWalk = walk => walk && validRider(walk.id) && Number.isFinite(walk.start) &&
-    Array.isArray(walk.path?.points) && walk.path.points.length >= 2 && walk.path.points.length <= 4 &&
+    Array.isArray(walk.path?.points) && walk.path.points.length >= 2 && walk.path.points.length <= 24 &&
     walk.path.points.every(point => Number.isFinite(point?.x) && Number.isFinite(point?.z))
   if (!saved.ring.every(id => id === noRider || validRider(id)) ||
       !saved.next.every(id => Number.isInteger(id) && id >= 0 && id <= level.queue.length + RING_SIZE + 2) ||
@@ -233,7 +230,8 @@ export function loadTraffic(level, saved, places) {
   const mask = BigInt(saved.mask)
   if (mask >= 1n << BigInt(level.count)) return null
   const previousBays = saved.parked.length < BAY_COUNT
-  const state = copyTraffic({ ...saved, mask })
+  const previousPaths = saved.routeVersion !== ROUTE_VERSION || previousBays
+  const state = copyTraffic({ ...saved, mask, routeVersion: ROUTE_VERSION })
   if (previousBays) state.parked.push(null)
   const parkedIds = new Set()
   for (let slot = 0; slot < state.parked.length; slot++) {
@@ -247,16 +245,15 @@ export function loadTraffic(level, saved, places) {
       state.parked.reduce((sum, bay) => sum + (bay?.left || 0), 0) !== level.queue.length - state.boarded) return null
   const repair = walk => ({ ...walk, path: pathOf(walk.path.points) })
   state.boarding = state.boarding.map(repair).map(walk => {
-    if (!previousBays) return walk
-    const current = walkAt(walk.path, (state.clock - walk.start) * WALK_SPEED)
+    if (!previousPaths) return walk
+    const previousSpeed = saved.routeVersion === ROUTE_VERSION ? BOARDING_SPEED : .525
+    const current = walkAt(walk.path, (state.clock - walk.start) * previousSpeed)
     return { ...walk, start: state.clock, path: boardingPath(current, walk.slot) }
   })
-  state.entering = state.entering.map(repair).map(walk => {
-    if (!previousBays) return walk
-    const end = walk.path.points.at(-1)
-    const from = inletPosition(walk.side, walk.id, FEEDER_START)
-    return { ...walk, start: state.clock, path: pathOf([from, inletStarts[walk.side], end]) }
-  })
+  if (previousPaths) {
+    for (const walk of state.entering) state.ring[walk.seat] = walk.id
+    state.entering = []
+  } else state.entering = state.entering.map(repair)
   const used = state.parked.findLastIndex(Boolean) + 1
   state.places = openLimit(Math.max(places, used))
   for (const bay of state.parked) if (bay) bay.arriving = false

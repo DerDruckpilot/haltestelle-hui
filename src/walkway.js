@@ -1,5 +1,9 @@
-export const WALK_SPEED = .525
-export const TERMINAL = { xRadius: 3.16, zRadius: 2.33, z: -7.10 }
+export const RING_SPEED = .65
+export const FEEDER_SPEED = 1.00
+export const BOARDING_SPEED = 1.10
+export const ROUTE_VERSION = 2
+export const SCENE_FRAME = { width: 12.24, height: 21.62, plazaHeight: .3083, cameraY: 24, cameraZ: 17.4, centerZ: 1.47 }
+export const TERMINAL = { z: -7.10 }
 export const RING_ROWS = 28
 export const RING_SIZE = RING_ROWS * 4
 export const INLET_VISIBLE = 45
@@ -8,14 +12,39 @@ export const BAY_COUNT = 7
 export const BAY_Z = -1.67
 export const BAY_ANGLE = .24
 
-const samplesPerLap = 168
+const samplesPerLap = 192
 const tau = Math.PI * 2
+const center = { u: .493, v: .531 }
+const tilt = Math.atan2(SCENE_FRAME.cameraZ - SCENE_FRAME.centerZ, SCENE_FRAME.cameraY)
+const ground = .11
+
+// Radial limits of the asphalt in the Blumenpark image, clockwise from the lower exit.
+const inner = [.57,.57,.57,.58,.59,.60,.61,.61,.63,.64,.65,.67,.69,.70,.71,.71,
+  .71,.71,.71,.71,.70,.69,.67,.66,.64,.62,.61,.60,.59,.57,.57,.56]
+const outer = [.91,.91,.91,.91,.91,.92,.92,.94,.94,.95,.96,.96,.96,.96,.95,.93,
+  .93,.93,.94,.95,.96,.96,.96,.95,.95,.94,.92,.91,.90,.90,.91,.91]
 
 export const bayX = slot => (slot - (BAY_COUNT - 1) / 2) * 1.47 + .18
-export const inletPoints = side => [
-  { x: side * 3.31, z: -8.20 }, { x: side * 4.48, z: -8.91 },
-  { x: side * 4.86, z: -10.21 }, { x: side * 4.60, z: -12.51 },
+
+function fromPlate(u, v) {
+  return {
+    x: (u - .5) * SCENE_FRAME.width,
+    z: SCENE_FRAME.centerZ + ((v * SCENE_FRAME.plazaHeight - .5) * SCENE_FRAME.height + ground * Math.sin(tilt)) / Math.cos(tilt),
+  }
+}
+
+export function toPlate({ x, z }) {
+  return {
+    u: x / SCENE_FRAME.width + .5,
+    v: (.5 + ((z - SCENE_FRAME.centerZ) * Math.cos(tilt) - ground * Math.sin(tilt)) / SCENE_FRAME.height) / SCENE_FRAME.plazaHeight,
+  }
+}
+
+const inletCoordinates = [
+  [.231, .428], [.188, .402], [.143, .348], [.108, .287], [.099, .207], [.108, .123], [.145, -.01], [.174, -.20],
 ]
+
+export const inletPoints = side => inletCoordinates.map(([u, v]) => fromPlate(side < 0 ? u : 1 - u, v))
 
 export function pathOf(points) {
   let distance = 0
@@ -26,7 +55,7 @@ export function pathOf(points) {
   return { points, marks, distance }
 }
 
-export function walkAt(path, distance, out = {}) {
+function indexAt(path, distance) {
   const position = Math.max(0, Math.min(path.distance, distance))
   let lo = 0
   let hi = path.marks.length - 1
@@ -35,67 +64,108 @@ export function walkAt(path, distance, out = {}) {
     if (path.marks[mid] < position) lo = mid
     else hi = mid
   }
-  const a = path.points[lo]
-  const b = path.points[hi]
-  const from = path.marks[lo]
-  const amount = (position - from) / (path.marks[hi] - from || 1)
+  return lo + (position - path.marks[lo]) / (path.marks[hi] - path.marks[lo] || 1)
+}
+
+function pointAt(points, index, out = {}) {
+  const i = Math.min(points.length - 2, Math.floor(index))
+  const a = points[i]
+  const b = points[i + 1]
+  const amount = index - i
   out.x = a.x + (b.x - a.x) * amount
   out.z = a.z + (b.z - a.z) * amount
   out.yaw = Math.atan2(a.x - b.x, a.z - b.z)
   return out
 }
 
-const mod = (a, b) => ((a % b) + b) % b
-const lanes = Array.from({ length: 4 }, (_, lane) => {
-  const offset = (lane - 1.5) * .235
-  return pathOf(Array.from({ length: samplesPerLap + 1 }, (_, i) => {
-    const angle = i / samplesPerLap * tau
-    return { x: Math.sin(angle) * (TERMINAL.xRadius + offset), z: TERMINAL.z + Math.cos(angle) * (TERMINAL.zRadius + offset) }
-  }))
-})
-
-export function ringPosition(seat, time, out) {
-  const lap = lanes[seat % 4]
-  const distance = mod(time * WALK_SPEED + lap.distance * (.037 - (seat >> 2) / RING_ROWS), lap.distance)
-  return walkAt(lap, distance, out)
+export function walkAt(path, distance, out) {
+  return pointAt(path.points, indexAt(path, distance), out)
 }
 
-const merges = [-1, 1].map(side => lanes.map(lap => {
-  const from = inletPoints(side)[0]
-  let index = 0
-  let best = Infinity
-  lap.points.forEach((point, i) => {
-    const d = Math.hypot(point.x - from.x, point.z - from.z)
-    if (d < best) {
-      best = d
-      index = i
-    }
-  })
-  return { mark: lap.marks[index], point: lap.points[index] }
-}))
+const mod = (a, b) => ((a % b) + b) % b
+const lerp = (a, b, t) => a + (b - a) * t
+const laneOffsets = [.25, .42, .59, .76]
+
+export function ringBoundary(phase, lane) {
+  const index = mod(phase, 1) * inner.length
+  const lo = Math.floor(index)
+  const hi = (lo + 1) % inner.length
+  const radius = lerp(lerp(inner[lo], inner[hi], index - lo), lerp(outer[lo], outer[hi], index - lo), lane)
+  const angle = phase * tau
+  return fromPlate(center.u + .33 * Math.sin(angle) * radius, center.v + .391 * Math.cos(angle) * radius)
+}
+
+const samples = lane => Array.from({ length: samplesPerLap + 1 }, (_, i) => ringBoundary(i / samplesPerLap, lane))
+const lanes = laneOffsets.map(samples)
+const median = pathOf(samples(.5))
+const ringDistance = (seat, time) => time * RING_SPEED + median.distance * (.037 - (seat >> 2) / RING_ROWS)
+
+export function ringPosition(seat, time, out) {
+  const index = indexAt(median, mod(ringDistance(seat, time), median.distance))
+  return pointAt(lanes[seat % 4], index, out)
+}
+
+const mergeEntrySamples = [137, 51]
+const mergeEndSamples = [145, 59]
 
 export function mergeIn(seat, time, side) {
-  const lane = seat % 4
-  const lap = lanes[lane]
-  const { mark, point } = merges[side][lane]
-  const distance = time * WALK_SPEED + lap.distance * (.037 - (seat >> 2) / RING_ROWS)
-  return { point, wait: mod(mark - distance, lap.distance) / WALK_SPEED }
+  return mod(median.marks[mergeEndSamples[side]] - ringDistance(seat, time), median.distance) / RING_SPEED
+}
+
+export function canBoard(point) {
+  return point.z > -5.23 && Math.abs(point.x) < 1.78
 }
 
 export function boardingPath(from, slot) {
-  const x = bayX(slot)
-  return pathOf([{ x: from.x, z: from.z },
-    { x: from.x * .43 + x * .57, z: Math.max(from.z, -3.63) }, { x: x - .48, z: BAY_Z + .03 }])
+  const door = { x: bayX(slot) - .48, z: BAY_Z + .03 }
+  const walkway = -3.45
+  const exitX = Math.max(-1.74, Math.min(1.74, from.x))
+  const start = from.z < walkway && !canBoard(from)
+    ? { x: exitX, z: Math.max(from.z, -4.85) } : { x: from.x, z: from.z }
+  if (start.z >= -3.04) return pathOf([start, door])
+  return pathOf([start,
+    { x: exitX, z: Math.max(start.z, walkway) },
+    { x: door.x, z: -3.04 },
+    door,
+  ])
 }
 
-const feederPaths = [-1, 1].map(side => pathOf(inletPoints(side)))
-export const FEEDER_START = .74
+function softPath(points) {
+  const smoothed = [points[0]]
+  for (let i = 1; i < points.length - 1; i++) {
+    const a = points[i - 1]
+    const b = points[i]
+    const c = points[i + 1]
+    const entry = { x: lerp(b.x, a.x, .23), z: lerp(b.z, a.z, .23) }
+    const exit = { x: lerp(b.x, c.x, .23), z: lerp(b.z, c.z, .23) }
+    for (let n = 0; n <= 5; n++) {
+      const t = n / 5
+      smoothed.push({ x: lerp(lerp(entry.x, b.x, t), lerp(b.x, exit.x, t), t),
+        z: lerp(lerp(entry.z, b.z, t), lerp(b.z, exit.z, t), t) })
+    }
+  }
+  return pathOf([...smoothed, points.at(-1)])
+}
+
+const feederPaths = [-1, 1].map(side => softPath(inletPoints(side)))
+export const FEEDER_START = .71
 export const FEEDER_GAP = .33
 
 export function inletPosition(side, id, distance, out) {
   const target = walkAt(feederPaths[side], distance, out)
-  const column = ((id >> 1) % 3 - 1) * .27
+  const column = ((id >> 1) % 3 - 1) * .22
   target.x += Math.cos(target.yaw) * column
   target.z -= Math.sin(target.yaw) * column
   return target
+}
+
+export function enteringPath(side, id, seat) {
+  const points = [.71, .48, .25, 0].map(distance => inletPosition(side, id, distance))
+  const first = mergeEntrySamples[side]
+  const last = mergeEndSamples[side]
+  for (let i = first; i <= last; i++) {
+    const lane = lerp(.82, laneOffsets[seat % 4], (i - first) / (last - first))
+    points.push(ringBoundary(i / samplesPerLap, lane))
+  }
+  return pathOf(points)
 }

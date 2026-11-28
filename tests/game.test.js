@@ -3,7 +3,7 @@ import test from 'node:test'
 import { blockers, getLevel, LEVELS, onBoard, VEHICLES } from '../src/game.js'
 import { balance, buyPlace, defaults, nextLevel, placesFor, readData, writeData } from '../src/storage.js'
 import { copyTraffic, createTraffic, dispatch, freeBay, loadTraffic, serializeTraffic, settleTraffic, tickTraffic, trafficHint } from '../src/traffic.js'
-import { BAY_COUNT, BAY_Z, WALK_SPEED, walkAt } from '../src/walkway.js'
+import { BAY_COUNT, BAY_Z, BOARDING_SPEED, boardingPath, canBoard, enteringPath, ringPosition, toPlate, walkAt } from '../src/walkway.js'
 
 test('all 20 expanded levels can be won with three spaces while people circulate and refill from both sides', () => {
   assert.equal(LEVELS.length, 20)
@@ -56,8 +56,8 @@ test('matching riders can leave elsewhere in the ring, reserve a seat and board 
   assert.equal(state.parked[0].reserved, 2)
   const route = state.boarding[0].path
   const start = walkAt(route, 0)
-  const later = walkAt(route, WALK_SPEED * .5)
-  assert.ok(Math.abs(Math.hypot(start.x - later.x, start.z - later.z) - WALK_SPEED * .5) < .0001)
+  const later = walkAt(route, BOARDING_SPEED * .5)
+  assert.ok(Math.abs(Math.hypot(start.x - later.x, start.z - later.z) - BOARDING_SPEED * .5) < .0001)
   const frozen = serializeTraffic(state)
   tickTraffic(level, state, 20)
   assert.equal(state.boarded, 2)
@@ -66,6 +66,27 @@ test('matching riders can leave elsewhere in the ring, reserve a seat and board 
   assert.equal(restored.boarding.length, 2)
   assert.equal(restored.boarded, 0)
   assert.equal(restored.parked[0].reserved, 2)
+})
+
+test('walkers enter on the dark ring and take the central exit past the benches', () => {
+  const paths = []
+  for (let lane = 0; lane < 4; lane++) {
+    assert.ok(toPlate(ringPosition(lane, 11)).v < .32)
+    for (let side = 0; side < 2; side++) paths.push(enteringPath(side, side, lane))
+    for (let time = 0; time < 36; time += .12) {
+      const from = ringPosition(lane, time)
+      if (canBoard(from)) {
+        const { u, v } = toPlate(from)
+        assert.ok(u > .35 && u < .65 && v > .77)
+        paths.push(boardingPath(from, 0), boardingPath(from, BAY_COUNT - 1))
+      }
+    }
+  }
+  for (const path of paths) for (let distance = 0; distance < path.distance; distance += .04) {
+    const { u, v } = toPlate(walkAt(path, distance))
+    assert.ok(!(v > .84 && v < .962 && ((u > .16 && u < .26) || (u > .75 && u < .845))))
+    assert.ok(!(u > .39 && u < .47 && v > .58 && v < .67))
+  }
 })
 
 test('a fourth vehicle cannot use a locked spot and undo does not mutate its snapshot', () => {

@@ -454,20 +454,30 @@ body[data-page='game'] #screen { min-height: 0; }
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
-  background: linear-gradient(#e2c8bc 0 31%, #747a95 31% 100%);
+  container-type: size;
+  background: radial-gradient(ellipse at 50% 43%, #385564, #173b4a 84%);
   overflow: hidden;
 }
-.field .world, .board { inset: 0; }
+.field .world, .field .board {
+  inset: auto;
+  top: 50%;
+  left: 50%;
+  width: min(100%, 56.614246cqh);
+  aspect-ratio: 12.24 / 21.62;
+  transform: translate(-50%, -50%);
+}
+.field .world { background: linear-gradient(#e2c8bc 0 30.83%, #747a95 30.83% 100%); }
 .field .world.graphics-lost { background: linear-gradient(#ddccb6 0 31%, #505a71 31% 48%, #9098ad 48% 100%); }
-.field .world canvas { position: relative; z-index: 1; }
-.plaza-art {
+.field .world > canvas:not(.plaza-effects) { position: relative; z-index: 1; }
+.plaza-art, .world .plaza-effects {
   position: absolute;
   inset: 0 0 auto;
   width: 100%;
   height: 30.83%;
-  object-fit: fill;
+  object-fit: contain;
   pointer-events: none;
 }
+.world .plaza-effects { z-index: 0; }
 .plaza-art[data-district='1'] { filter: sepia(.10) saturate(.92) hue-rotate(-9deg); }
 .plaza-art[data-district='2'] { filter: hue-rotate(11deg) saturate(.84); }
 .plaza-art[data-district='3'] { filter: hue-rotate(24deg) saturate(.87); }

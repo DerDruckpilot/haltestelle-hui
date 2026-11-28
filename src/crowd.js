@@ -4,7 +4,7 @@ import {
 } from 'three'
 import { COLORS } from './game.js'
 import { passengerForm } from './miniatures.js'
-import { CROWD_LIMIT, FEEDER_GAP, FEEDER_START, INLET_VISIBLE, WALK_SPEED, inletPoints, inletPosition, ringPosition, walkAt } from './walkway.js'
+import { BOARDING_SPEED, CROWD_LIMIT, FEEDER_GAP, FEEDER_SPEED, FEEDER_START, INLET_VISIBLE, inletPoints, inletPosition, ringPosition, walkAt } from './walkway.js'
 
 const ink = COLORS.map(color => new Color(color.hex))
 const fabrics = ink.map(color => color.clone().multiplyScalar(.52))
@@ -100,17 +100,17 @@ export class Crowd {
         if (id >= this.level.queue.length) break
         const target = FEEDER_START + Math.floor(i / 3) * FEEDER_GAP
         const prior = this.feederDistances.get(id) ?? FEEDER_START + Math.floor(INLET_VISIBLE / 3) * FEEDER_GAP
-        const distance = reset ? target : Math.max(target, prior - WALK_SPEED * elapsed)
+        const distance = reset ? target : Math.max(target, prior - FEEDER_SPEED * elapsed)
         distances.set(id, distance)
         inletPosition(side, id, distance, this.point)
         // The path continues beyond the top of the screen.
-        if (this.point.z > -12.40) this.add(id, time, distance > target)
+        if (this.point.z > -12.10) this.add(id, time, distance > target)
       }
     }
     this.feederDistances = distances
     this.lastTime = time
     for (const walk of [...state.boarding, ...state.entering]) {
-      walkAt(walk.path, (time - walk.start) * WALK_SPEED, this.point)
+      walkAt(walk.path, (time - walk.start) * ('slot' in walk ? BOARDING_SPEED : FEEDER_SPEED), this.point)
       this.add(walk.id, time, true)
     }
     for (const part of this.all) part.commit()

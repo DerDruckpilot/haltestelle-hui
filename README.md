@@ -4,16 +4,16 @@ Haltestelle Hui! ist ein eigenständiges 3D-Bus-Puzzle auf Deutsch. Es hat 20 Le
 
 ## Auf dem iPhone
 
-1. [Haltestelle Hui!](https://haltestelle-hui.creamy-mint-9630.chatgpt.site) in Safari öffnen. Die gehostete Fassung ist privat und nutzt den Zugriff des Site-Inhabers.
+1. [Haltestelle Hui!](https://derdruckpilot.github.io/haltestelle-hui/) in Safari öffnen. Die öffentliche Spielfassung ist ohne Anmeldung erreichbar.
 2. **Teilen → Zum Home-Bildschirm** wählen. Wenn Safari **Als Web-App öffnen** anbietet, die Option aktivieren und auf **Hinzufügen** tippen.
 3. Das Spiel einmal bei bestehender Internetverbindung vom Home-Bildschirm aus öffnen, damit die Web-App ihre Offline-Dateien ablegen kann.
 
-Spielstände und Einstellungen bleiben im jeweiligen Browser beziehungsweise in der installierten Web-App. Jedes Profil hat seinen eigenen Fortschritt und eigene Einstellungen. Die Web-App speichert beides auf dem Gerät. Begonnene Fahrten aus der ersten Version behalten beim Fortsetzen ihr altes Rätsel. **Neu starten** lädt die erweiterte Runde.
+Spielstände und Einstellungen bleiben im jeweiligen Browser beziehungsweise in der installierten Web-App. Jedes Profil hat seinen eigenen Fortschritt und eigene Einstellungen. Die Web-App speichert beides auf dem Gerät. Wer schon über die [bisherige Spieladresse](https://haltestelle-hui.creamy-mint-9630.chatgpt.site) spielt, findet seinen vorhandenen Spielstand weiterhin dort. Jede Spieladresse hat ihren eigenen Speicher. Begonnene Fahrten aus der ersten Version behalten beim Fortsetzen ihr altes Rätsel. **Neu starten** lädt die erweiterte Runde.
 
 ## So geht’s
 
 - Ein Fahrzeug fährt in Richtung seines Dachpfeils, wenn der Weg frei ist. Kleinwagen haben 8, Kleinbusse 16 und Stadtbusse 28 Plätze.
-- Alle Fahrgäste auf dem unteren Abschnitt des Rundlaufs können zu einem Fahrzeug ihrer Farbe abbiegen, sobald ein Sitz frei ist. Beim Abbiegen und Nachrücken von beiden Seiten behalten sie ihre Gehgeschwindigkeit.
+- Alle Fahrgäste auf dem unteren Abschnitt des Rundlaufs können zu einem Fahrzeug ihrer Farbe abbiegen, sobald ein Sitz frei ist. Beim Einsteigen und Nachrücken von beiden Seiten gehen sie zügiger als auf dem Rundweg.
 - Ein volles Fahrzeug fährt los und gibt seinen Stellplatz frei. Die Nummer eines belegten Stellplatzes übernimmt die Fahrzeugfarbe. Seine Beschriftung nennt die freien Sitze.
 - Jedes Profil startet mit drei Stellplätzen. Ein erstmals gelöstes Level bringt 40 Münzen. Über **Pause → Stellplätze** oder einen gesperrten Stellplatz kannst du vier weitere Plätze für 80, 140, 220 und 320 Münzen freischalten. Bereits gelöste Level zählen beim Update mit.
 - Sind alle Stellplätze blockiert, hilft **Zurück**. **Pause → Tipp** markiert einen sinnvollen Zug. Es gibt kein Zeitlimit.
