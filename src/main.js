@@ -1,10 +1,11 @@
 import {
-  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Asterisk, Bus, Check, ChevronDown, ChevronLeft, ChevronRight,
+  ArrowDown, ArrowDownLeft, ArrowDownRight, ArrowLeft, ArrowRight, ArrowUp, ArrowUpLeft, ArrowUpRight, Asterisk, Bus, Check, ChevronDown, ChevronLeft, ChevronRight,
   Circle, Cloud, Coins, Diamond, Plus, Flower2, Grid2X2, Heart, Hexagon, House, Lightbulb, Lock, Moon, Square,
   Map as MapIcon, Music2, Pause, Play, RotateCcw, Settings2, Smartphone, Sparkles,
   Star, Sun, Triangle, Undo2, Users, Volume2, X, Zap, Wind,
 } from 'lucide'
-import { COLORS, CURRENT_LAYOUT, DIRECTIONS, DISTRICTS, getLevel, LEVELS, remaining, VEHICLES } from './game.js'
+import { COLORS, CURRENT_LAYOUT, DIRECTIONS, DISTRICTS, getLevel, LEVELS, MYSTERY_INK, mysteryHidden, remaining, VEHICLES } from './game.js'
+import { districtArt } from './districts.js'
 import { AVATARS, balance, buyPlace, cleared, nextLevel, placesFor, readData, writeData } from './storage.js'
 import { LEVEL_COINS, PLACE_PRICES, START_PLACES, copyTraffic, createTraffic, dispatch, freeBay, loadTraffic, serializeTraffic, settleTraffic, tickTraffic, trafficHint } from './traffic.js'
 import { Sound } from './sound.js'
@@ -18,6 +19,7 @@ const icons = {
   diamond: Diamond, circle: Circle, users: Users, help: Lightbulb, undo: Undo2,
   reset: RotateCcw, home: House, volume: Volume2, music: Music2, wind: Wind, phone: Smartphone,
   grid: Grid2X2, 0: ArrowUp, 1: ArrowRight, 2: ArrowDown, 3: ArrowLeft,
+  4: ArrowUpRight, 5: ArrowDownRight, 6: ArrowDownLeft, 7: ArrowUpLeft,
   triangle: Triangle,
   asterisk: Asterisk, hexagon: Hexagon, moon: Moon, square: Square,
 }
@@ -56,6 +58,56 @@ let gameFrame
 let lastTick = 0
 let lastSave = 0
 let lastBoardSound = 0
+let lastHaptic = -Infinity
+let playbackRate = 1
+let heldPointer
+let holdTimer
+
+function tempo(rate) {
+  playbackRate = rate
+  const stage = document.querySelector('.play-stage')
+  if (stage) stage.dataset.speed = rate
+}
+
+function releaseTempo(event) {
+  if (event?.pointerId != null && heldPointer?.id !== event.pointerId) return
+  clearTimeout(holdTimer)
+  heldPointer = undefined
+  tempo(1)
+}
+
+function startTempo(event) {
+  const field = event.target.closest('.field')
+  if (!field || event.button !== 0 || !event.isPrimary || event.target.closest('[data-action]') ||
+      modal || round?.state.result !== 'playing' || heldPointer) return
+  heldPointer = { id: event.pointerId, x: event.clientX, y: event.clientY }
+  holdTimer = setTimeout(() => {
+    tempo(2)
+    try { field.setPointerCapture(event.pointerId) } catch { /* synthetic pointers may lack capture */ }
+  }, 220)
+}
+
+app.addEventListener('pointerdown', startTempo)
+window.addEventListener('pointermove', event => {
+  if (heldPointer?.id === event.pointerId && playbackRate === 1 &&
+      Math.hypot(event.clientX - heldPointer.x, event.clientY - heldPointer.y) > 12) releaseTempo(event)
+})
+for (const name of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur', 'pagehide']) {
+  window.addEventListener(name, releaseTempo)
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) releaseTempo() })
+app.addEventListener('contextmenu', event => {
+  if (heldPointer && event.target.closest('.field')) event.preventDefault()
+})
+app.addEventListener('keydown', event => {
+  if (event.code === 'Space' && event.target.matches('.field') && !modal && round.state.result === 'playing') {
+    event.preventDefault()
+    tempo(2)
+  }
+})
+window.addEventListener('keyup', event => {
+  if (event.code === 'Space' && !heldPointer) releaseTempo()
+})
 
 function save() {
   if (!writeData(data)) notice('Der Browser konnte den Fortschritt gerade nicht speichern.')
@@ -111,7 +163,7 @@ function home() {
     '<div class="home-buttons">' + control('play', label, 'play', 'primary') +
     control('levels', 'Level wählen', 'grid') + '</div>' +
     '<div class="home-progress">' + icon('star', 19) + '<span><strong>' + count +
-    ' von 20</strong> Leveln geschafft</span><div class="mini-progress" aria-hidden="true"><i style="width:' + (count * 5) +
+    ' von ' + LEVELS.length + '</strong> Leveln geschafft</span><div class="mini-progress" aria-hidden="true"><i style="width:' + (count / LEVELS.length * 100) +
     '%"></i></div></div></article>' +
     '<div class="hero" aria-label="Ein bunter 3D-Busbahnhof mit Bussen, Bäumen und Fahrgästen">' +
     '<div class="hero-ring ring-outer"></div><div class="hero-ring ring-inner"></div>' +
@@ -136,12 +188,13 @@ function levelMap() {
         '<span class="level-number">' + level.id + '</span><strong>' + level.name + '</strong>' +
         (score ? stars(score, 13) : '<span class="level-card-state">' + icon(locked ? 'lock' : 'play', 15) + ' ' + status + '</span>') + '</button>'
     }).join('')
-    return '<section class="district" style="--district:' + district.color + ';--district-ink:' + district.ink + '"><h2>' +
+    return '<section class="district" style="--district:' + district.color + ';--district-ink:' + district.ink +
+      ';--district-scene:url(' + import.meta.env.BASE_URL + districtArt(district) + ')"><h2>' +
       '<span>' + icon(district.icon, 23) + '</span>' + district.name + '</h2><div class="level-grid">' + cards + '</div></section>'
   }).join('')
   return header() + '<main class="level-stage">' + control('home', 'Hauptmenü', 'left', 'quiet') +
     '<div class="map-title"><div><h1>Level wählen</h1><p>Schließe eine Fahrt ab, um die nächste freizuschalten.</p></div>' +
-    '<span class="map-score">' + icon('star', 19) + ' ' + cleared(player) + ' / 20</span></div>' + groups + '</main>'
+    '<span class="map-score">' + icon('star', 19) + ' ' + cleared(player) + ' / ' + LEVELS.length + '</span></div>' + groups + '</main>'
 }
 
 function gameScreen() {
@@ -149,18 +202,21 @@ function gameScreen() {
   const frameRatio = SCENE_FRAME.width / SCENE_FRAME.height
   const parkTop = SCENE_FRAME.plazaTop / SCENE_FRAME.height * 100
   const parkHeight = SCENE_FRAME.plazaHeight / SCENE_FRAME.height * 100
-  return '<main class="play-stage">' +
+  return '<main class="play-stage" data-speed="1">' +
     '<header class="game-head">' + iconControl('game-levels', 'Levelübersicht', 'grid') +
+    '<span class="district-crest crest-left" aria-hidden="true">' + icon(district.icon, 23) + '</span>' +
+    '<span class="district-crest crest-right" aria-hidden="true">' + icon(district.icon, 23) + '</span>' +
     '<div class="game-heading"><p>' + icon(district.icon, 14) + ' Level ' + round.level.id + ' · ' + district.name + '</p>' +
     '<h1>' + round.level.name + '</h1></div>' + iconControl('pause', 'Pause', 'pause') + '</header>' +
     '<div id="game-status" class="game-status"><span class="sr-only">Guthaben <b id="coin-balance"></b> Münzen</span>' +
     '<span class="sr-only bay-occupancy"></span><div class="passenger-progress"><strong><b id="boarded-number"></b><span> / ' +
     round.level.queue.length + '</span> eingestiegen</strong><div class="mini-progress" aria-hidden="true"><i></i></div></div></div>' +
-    '<section class="field" aria-label="3D-Busbahnhof" style="--field-ratio:' + frameRatio + ';--plaza-top:' + parkTop + '%;--plaza-height:' + parkHeight + '%">' +
+    '<section class="field" tabindex="0" aria-label="3D-Busbahnhof. Halten für doppeltes Tempo." style="--field-ratio:' + frameRatio +
+    ';--plaza-top:' + parkTop + '%;--plaza-height:' + parkHeight + '%;--plaza-scale:' + SCENE_FRAME.plazaScale + '">' +
     '<div class="field-view">' +
     '<div id="world" class="world"></div><div class="field-legend"><span>Fahrgastring</span><span>Bahnsteige</span></div>' +
     '<div id="board" class="board" aria-label="Fahrzeuge und Stellplätze"><div id="vehicle-targets"></div><div id="bay-targets"></div></div></div></section>' +
-    '<div class="game-foot"><div id="field-note" class="field-note" role="status"></div>' +
+    '<div class="game-foot"><div id="field-note" class="field-note" role="status"></div><span class="tempo-flag" aria-label="Doppeltes Tempo">' + icon('zap', 14) + ' 2×</span>' +
     '<div class="tools"><button data-action="undo" type="button" class="tool">' + icon('undo', 20) +
     '<span>Zurück</span></button></div></div></main>'
 }
@@ -187,12 +243,22 @@ window.addEventListener('pageshow', fitGameToViewport)
 function mount(nextPage) {
   if (page === 'game' && nextPage !== 'game') persistRound()
   cancelAnimationFrame(gameFrame)
+  releaseTempo()
   lastTick = 0
   page = nextPage
   const id = ++renderId
   world?.destroy()
   world = undefined
   document.body.dataset.page = page
+  const district = page === 'game' ? DISTRICTS[round.level.district] : null
+  if (district) {
+    app.dataset.theme = district.art
+    for (const key of ['base', 'control', 'rim', 'road', 'color', 'ink', 'grade']) app.style.setProperty('--theme-' + key, district[key])
+    app.style.setProperty('--theme-scene', 'url(' + import.meta.env.BASE_URL + districtArt(district) + ')')
+  } else {
+    delete app.dataset.theme
+    app.removeAttribute('style')
+  }
   document.body.classList.toggle('reduced', profile().settings.reduced)
   screen.innerHTML = page === 'home' ? home() : page === 'levels' ? levelMap() : gameScreen()
   if (page === 'levels') {
@@ -214,6 +280,7 @@ function mount(nextPage) {
       state: round?.state,
       reduceMotion: profile().settings.reduced,
       showSymbols: profile().settings.symbols,
+      clockRate: () => modal || document.hidden ? 0 : playbackRate,
       onFrame: view => { if (page === 'game') positionBoard(view) },
     })
   }).catch(() => {
@@ -227,7 +294,8 @@ function mount(nextPage) {
 function gameText() {
   if (feedback) return feedback
   if (round.state.boarding.length) return 'Fahrgäste gehen zu ihren Fahrzeugen.'
-  if (round.level.id === 1 && !round.history.length) return 'Schick zuerst Fahrzeuge für große Gruppen.'
+  if (!round.history.length && round.level.plannedPlaces > round.state.places) return round.level.plannedPlaces + ' Stellplätze empfohlen.'
+  if (!round.history.length && round.level.id <= 4) return 'Freie Fläche halten für 2× Tempo.'
   return 'Dachpfeile zeigen die Ausfahrt.'
 }
 
@@ -240,13 +308,14 @@ function updateGame(vehiclesChanged = true) {
   document.querySelector('.passenger-progress .mini-progress i').style.width = state.boarded / level.queue.length * 100 + '%'
   if (vehiclesChanged) {
     document.querySelector('#vehicle-targets').innerHTML = remaining(level, state).map(bus => {
-      const color = COLORS[bus.color]
+      const hidden = mysteryHidden(level, state, bus)
+      const color = hidden ? MYSTERY_INK : COLORS[bus.color]
       return '<button type="button" data-action="bus" data-bus="' + bus.id +
-        '" class="bus-target' + (hintId === bus.id ? ' hinted' : '') + (blockedIds.includes(bus.id) ? ' blocked' : '') +
+        '" class="bus-target' + (hidden ? ' mystery' : '') + (hintId === bus.id ? ' hinted' : '') + (blockedIds.includes(bus.id) ? ' blocked' : '') +
         '" style="--bus-color:' + color.hex + ';--bus-ink:' + color.dark + '" aria-label="' + color.name + ', ' +
-        VEHICLES[bus.type].name + ', ' + bus.seats + ' Plätze, Richtung ' + DIRECTIONS[bus.direction].name + '">' +
-        '<span class="bus-fallback">' + icon(bus.direction, 19) + (profile().settings.symbols ? icon(color.mark, 13) : '') +
-        '</span><span class="seat-tag" aria-hidden="true">' + bus.seats + '</span></button>'
+        VEHICLES[bus.type].name + ', Richtung ' + DIRECTIONS[bus.direction].name + '">' +
+        '<span class="bus-fallback">' + icon(bus.direction, 19) + (hidden || profile().settings.symbols ? icon(color.mark, 13) : '') +
+        '</span></button>'
     }).join('')
   }
   const bays = document.querySelector('#bay-targets')
@@ -259,17 +328,17 @@ function updateGame(vehiclesChanged = true) {
     if (locked) {
       const price = PLACE_PRICES[index - START_PLACES]
       html = '<button type="button" class="bay-lock" data-action="bays" data-slot="' + index +
-        '" data-number="' + (index + 1) + '" aria-label="Stellplatz ' + (index + 1) + ' freischalten, ' + price +
+        '" aria-label="Weiteren Stellplatz freischalten, ' + price +
         ' Münzen">' + icon('plus', 22) + '</button>'
     } else {
       const item = level.buses[bus?.id]
       const color = COLORS[item?.color]
       const available = bus ? bus.left + (bus.left === 1 ? ' Fahrgast fehlt' : ' Fahrgäste fehlen') : ''
       html = '<span class="slot-label' + (bus ? ' occupied' : '') + '" data-slot="' + index + '" aria-label="' +
-        (bus ? color.name + ' · ' + available : 'Freier Stellplatz ' + (index + 1)) +
+        (bus ? color.name + ' · ' + available : 'Freier Stellplatz') +
         '" title="' + (bus ? available : 'Frei') +
         '" style="' + (color ? '--slot:' + color.light + ';--slot-bright:' + color.hex + ';--slot-ink:' + color.dark : '') + '">' +
-        (index + 1) + (bus && !bus.arriving ? '<output class="seat-tag bay-seat-count" aria-hidden="true">' + bus.left + '</output>' : '') + '</span>'
+        (bus && !bus.arriving ? '<span class="bay-seat-count" aria-hidden="true">' + bus.left + '</span>' : '') + '</span>'
     }
     if (old) old.outerHTML = html
     else bays.insertAdjacentHTML('beforeend', html)
@@ -316,20 +385,6 @@ function positionBoard(view, vehiclesChanged = true) {
     const pos = point ? view.project(point) : { x: 53 + (index - (BAY_COUNT - 1) / 2) * 11.6, y: locked ? 38 : 43 }
     slot.style.left = toPercent(pos.x)
     slot.style.top = toPercent(pos.y)
-    if (point && locked) {
-      const label = view.slotPoint(index)
-      label.z += .99
-      label.x += .24
-      const end = view.project(label)
-      slot.style.setProperty('--tag-top', ((end.y - pos.y) * board.clientHeight / 100) + 'px')
-      slot.style.setProperty('--tag-left', ((end.x - pos.x) * board.clientWidth / 100) + 'px')
-    }
-    if (point && slot.querySelector('.bay-seat-count')) {
-      const bus = level.buses[round.state.parked[index].id]
-      const counter = view.project(view.bayCounter(index, bus))
-      slot.style.setProperty('--seats-x', ((counter.x - pos.x) * board.clientWidth / 100) + 'px')
-      slot.style.setProperty('--seats-y', ((counter.y - pos.y) * board.clientHeight / 100) + 'px')
-    }
   }
 }
 
@@ -385,7 +440,7 @@ function stepGame(time) {
     return
   }
   // Keep walking speed independent of rendering and check turns between slower frames.
-  let remaining = Math.min(1, elapsed / 1000)
+  let remaining = Math.min(1, elapsed / 1000) * playbackRate
   let events
   while (remaining > 0 && state.result === 'playing') {
     const step = Math.min(.075, remaining)
@@ -411,17 +466,28 @@ function handleTraffic(events) {
   const placesChanged = places !== state.places
   state.places = places
   if (events.departures.length) {
+    round.chain = (state.clock - (round.lastDeparture ?? -Infinity) < 7 ? round.chain : 0) + events.departures.length
+    round.lastDeparture = state.clock
     for (const departure of events.departures) world?.depart(departure)
     world?.updateState(state)
   }
   if (events.boarded) {
-    if (performance.now() - lastBoardSound > 400) {
+    const now = performance.now()
+    if (now - lastBoardSound > 350) {
       sound.play('board')
-      lastBoardSound = performance.now()
+      lastBoardSound = now
+    }
+    if (profile().settings.haptics && now - lastHaptic > 110 && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(14)
+      lastHaptic = now
     }
     round.wave += events.boarded
-    feedback = '+' + round.wave + ' Fahrgäste an Bord!'
+    feedback = events.departures.length && round.chain >= 2 ? round.chain + ' Abfahrten in Folge!'
+      : '+' + round.wave + (round.wave === 1 ? ' Fahrgast an Bord!' : ' Fahrgäste an Bord!')
     updateGame(false)
+    if (!profile().settings.reduced) document.querySelector('.game-status').animate?.(
+      [{ outlineColor: 'var(--theme-rim)', outlineOffset: '0px' }, { outlineColor: 'transparent', outlineOffset: '4px' }],
+      { duration: 240, easing: 'ease-out' })
   } else if (!round.wave && state.boarding.length && feedback !== 'Fahrgäste gehen zu ihren Fahrzeugen.' && !busy) {
     feedback = 'Fahrgäste gehen zu ihren Fahrzeugen.'
     document.querySelector('#field-note').textContent = feedback
@@ -496,6 +562,8 @@ function undo() {
   if (busy || !round.history.length) return
   round.state = round.history.pop()
   round.wave = 0
+  round.chain = 0
+  round.lastDeparture = undefined
   round.state.places = Math.max(placesFor(profile()), round.state.parked.findLastIndex(Boolean) + 1)
   round.helps++
   hintId = null
@@ -557,6 +625,7 @@ const preferenceRows = [
   ['sounds', 'Spielgeräusche', 'Busse, Tipps und Jingles', 'volume'],
   ['music', 'Musik', 'Eine leise Melodie zum Spielen', 'music'],
   ['symbols', 'Symbole auf Bussen', 'Farben zusätzlich an Formen erkennen', 'diamond'],
+  ...(typeof navigator.vibrate === 'function' ? [['haptics', 'Vibration', 'Kurzer Impuls beim Einsteigen', 'zap']] : []),
   ['reduced', 'Weniger Bewegung', 'Kurze Übergänge und ruhigeres Spiel', 'wind'],
 ]
 
@@ -571,7 +640,7 @@ function dialogContent(type) {
       '<div class="profiles">' + data.profiles.map((player, index) => '<div class="profile-row' + (index === data.active ? ' selected' : '') +
         '">' + avatar(index, 'large') + '<div class="profile-details"><label for="profile-' + index + '" class="sr-only">Name für Profil ' +
         (index + 1) + '</label><input id="profile-' + index + '" type="text" maxlength="18" data-name-index="' + index +
-        '" value="' + escape(player.name) + '" autocomplete="off"><small>' + cleared(player) + ' / 20 Level</small></div>' +
+        '" value="' + escape(player.name) + '" autocomplete="off"><small>' + cleared(player) + ' / ' + LEVELS.length + ' Level</small></div>' +
         '<button type="button" class="pick-profile" data-action="profile-pick" data-id="' + index +
         '" aria-label="' + escape(player.name) + ' auswählen">' + (index === data.active ? icon('check', 17) + ' Aktiv' : 'Spielen') + '</button></div>').join('') + '</div>'
   }
@@ -589,14 +658,15 @@ function dialogContent(type) {
     return titleBlock('Stellplätze', 'Für ein erstmals gelöstes Level bekommst du ' + LEVEL_COINS + ' Münzen.', 'coins', 'gold') +
       '<div class="garage-balance">' + icon('coins', 18) + '<strong>' + coins + ' Münzen</strong><span>' + placesFor(player) + ' von ' + BAY_COUNT + ' Plätzen frei</span></div>' +
       '<ol class="garage-list">' + PLACE_PRICES.map((cost, index) => '<li>' +
-        icon(index < player.upgrades ? 'check' : 'lock', 16) + '<span>Stellplatz ' + (START_PLACES + index + 1) + '</span><strong>' +
+        icon(index < player.upgrades ? 'check' : 'lock', 16) + '<span>Zusätzlicher Stellplatz</span><strong>' +
         (index < player.upgrades ? 'Frei' : cost + ' Münzen') + '</strong></li>').join('') + '</ol>' +
       (price ? '<div class="dialog-buttons">' + control('buy-bay', 'Für ' + price + ' Münzen freischalten', 'coins',
         'primary', coins < price ? 'disabled' : '') +
         (coins < price ? '<p class="garage-shortfall">Dir fehlen noch ' + (price - coins) + ' Münzen.</p>' : '') + '</div>' : '')
   }
   if (type === 'pause') {
-    return titleBlock('Pause', 'Deine Fahrt wartet auf dich.', 'pause') + '<div class="dialog-buttons">' +
+    const planned = round.level.plannedPlaces
+    return titleBlock('Pause', planned > round.state.places ? planned + ' Stellplätze für diese Fahrt empfohlen.' : 'Deine Fahrt wartet auf dich.', 'pause') + '<div class="dialog-buttons">' +
       control('resume', 'Weiterfahren', 'play', 'primary') + control('hint', 'Tipp', 'help') +
       control('bays', 'Stellplätze', 'coins') + control('restart', 'Neu starten', 'reset') +
       control('settings', 'Einstellungen', 'settings') + control('home', 'Hauptmenü', 'home', 'quiet') + '</div>'
@@ -623,13 +693,15 @@ function dialogContent(type) {
       '<li>Aktiviere bei Bedarf <strong>Als Web-App öffnen</strong> und tippe auf <strong>Hinzufügen</strong>.</li></ol>'
   }
   return titleBlock('So geht’s', 'Alle Fahrgäste sollen mitfahren.', 'help', 'gold') +
-    '<ol class="dialog-steps"><li>Tippe auf ein Fahrzeug mit freier Ausfahrt. Der Dachpfeil zeigt seine Richtung, die Zahl seine Sitze.</li>' +
+    '<ol class="dialog-steps"><li>Tippe auf ein Fahrzeug mit freier Ausfahrt. Der Dachpfeil zeigt seine Richtung. Schwarze Fahrzeuge zeigen ihre Farbe, sobald der Weg frei ist.</li>' +
     '<li>Fahrgäste biegen vom unteren Rundlauf zu einem passenden freien Sitz ab.</li>' +
-    '<li>Volle Fahrzeuge fahren ab. Du beginnst mit drei Stellplätzen und kannst weitere mit Münzen freischalten.</li>' +
+    '<li>Am Stellplatz steht, wie viele Fahrgäste fehlen. Für spätere Fahrten kannst du weitere Plätze mit Münzen freischalten.</li>' +
+    '<li>Halte eine freie Stelle auf dem Spielfeld, um vorübergehend doppelt so schnell zu spielen.</li>' +
     '<li>Bei Stau kannst du Züge zurücknehmen.</li></ol>'
 }
 
 function openDialog(type) {
+  releaseTempo()
   if (!dialog.open) focusBeforeDialog = document.activeElement
   modal = type
   dialog.innerHTML = '<div class="dialog-panel" aria-labelledby="dialog-title">' +

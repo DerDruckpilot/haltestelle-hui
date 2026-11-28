@@ -1,6 +1,6 @@
 # Haltestelle Hui!
 
-Haltestelle Hui! ist ein eigenständiges 3D-Bus-Puzzle auf Deutsch. Es hat 20 Level mit 34 bis 53 Fahrzeugen und 584 bis 912 Fahrgästen in vier Vierteln sowie drei benennbare Familienprofile. Nach dem ersten Laden funktioniert es offline. Alle Level und Hilfen sind ohne Werbung oder In-App-Käufe verfügbar.
+Haltestelle Hui! ist ein eigenständiges 3D-Bus-Puzzle auf Deutsch. Es hat 40 Level in acht Themengebieten mit 34 bis 55 Fahrzeugen und drei benennbaren Familienprofilen. Nach dem ersten Laden funktioniert es offline. Alle Level und Hilfen sind ohne Werbung oder In-App-Käufe verfügbar.
 
 ## Auf dem iPhone
 
@@ -12,11 +12,13 @@ Spielstände und Einstellungen bleiben im jeweiligen Browser beziehungsweise in 
 
 ## So geht’s
 
-- Ein Fahrzeug fährt in Richtung seines Dachpfeils, wenn der Weg frei ist. Kleinwagen haben 8, Kleinbusse 16 und Stadtbusse 28 Plätze.
+- Ein Fahrzeug fährt in Richtung seines Dachpfeils, wenn der Weg frei ist. Manche fahren schräg. Verdeckte Fahrzeuge zeigen ihre Farbe erst bei freier Ausfahrt. In den neuen Gebieten fahren auch Express-Shuttles und Gelenkbusse.
 - Die ersten Level haben acht Farben, spätere bis zu elf. Schicke zuerst Fahrzeuge für Gruppen, die bereits groß genug sind. Sonst können alle Stellplätze belegt sein, während die passenden Fahrgäste noch in den seitlichen Warteschlangen stehen.
 - Alle Fahrgäste auf dem unteren Abschnitt des Rundlaufs können zu einem Fahrzeug ihrer Farbe abbiegen, sobald ein Sitz frei ist. Beim Einsteigen und Nachrücken von beiden Seiten gehen sie zügiger als auf dem Rundweg.
-- Ein volles Fahrzeug fährt los und gibt seinen Stellplatz frei. Die Nummer eines belegten Stellplatzes übernimmt die Fahrzeugfarbe. Eine kleine Zahl am Fahrzeug zeigt, wie viele Fahrgäste noch fehlen.
-- Jedes Profil startet mit drei Stellplätzen. Ein erstmals gelöstes Level bringt 40 Münzen. Über **Pause → Stellplätze** oder einen gesperrten Stellplatz kannst du vier weitere Plätze für 80, 140, 220 und 320 Münzen freischalten. Bereits gelöste Level zählen beim Update mit.
+- Im verkleinerten Rundlauf haben 72 Fahrgäste Platz. Belegte Stellplätze zeigen in der Fahrzeugfarbe, wie viele Fahrgäste bis zur Abfahrt fehlen. Schnelle Abfahrten hintereinander ergeben eine Serie.
+- Halte eine freie Stelle auf dem Spielfeld oder die Leertaste bei fokussiertem Spielfeld gedrückt, um Verkehr und Fahrgäste mit doppeltem Tempo zu bewegen. Loslassen stellt normales Tempo wieder her.
+- Beim Einsteigen gibt es einen Lichtimpuls und je nach Einstellung einen Ton. Browser mit Vibration API können außerdem kurz vibrieren.
+- Jedes Profil startet mit drei Stellplätzen. Ein erstmals gelöstes Level bringt 40 Münzen. Über **Pause → Stellplätze** oder einen gesperrten Stellplatz kannst du vier weitere Plätze für 80, 140, 220 und 320 Münzen freischalten. Ab Level 26 sind vier Stellplätze vorgesehen, ab Level 36 fünf.
 - Sind alle Stellplätze blockiert, hilft **Zurück**. **Pause → Tipp** markiert einen sinnvollen Zug. Es gibt kein Zeitlimit.
 
 ## Lokal entwickeln
@@ -68,3 +70,17 @@ Seitliche Wege präzisieren
 </details>
 
 Die Spielfahrzeuge und Fahrgäste werden aus den parametrischen 3D-Formen in [miniatures.js](src/miniatures.js) gerendert und beruhen auf dem Farb- und Formstil der Vorlage. Die bisher lizenzierten 3D-Modelle werden weiterhin im Hauptmenü verwendet.
+
+### Themenkulissen in Version 1.7
+
+Die Kulissen wurden mit dem eingebauten ImageGen-Modus erstellt. Jeder Prompt beginnt mit dieser gemeinsamen Beschreibung. Die Zeile bei der Datei ist die daran angehängte Szene.
+
+> Use case: stylized-concept. Create an original 3D miniature panoramic backdrop for the upper edge and garden verges of a colourful mobile puzzle. Playful premium detailed toy-diorama materials, soft directional shadows, vivid readable colors. Edge to edge wide 3:1 panoramic layout. Strong centred landmark with the recognizable part between 20% and 62% of image height, small ornaments at both ends, quiet ground across the lowest third for blending. No people, vehicles, paths in circles, graphics, interfaces, letters, watermarks or text.
+
+- [sonnenbucht.webp](public/art/districts/sonnenbucht.webp) — A sunny bay with golden sand, turquoise surf, a small red-and-ivory lighthouse on a rocky headland, palms on the far sides and striped beach umbrellas.
+- [wolkenviertel.webp](public/art/districts/wolkenviertel.webp) — A bright lavender and periwinkle city floating among white puffy clouds, a delicate glass skybridge, rounded sky-blue observatory towers, and tiny balloon silhouettes.
+- [sterneninsel.webp](public/art/districts/sterneninsel.webp) — An indigo island floating at night, a slim crescent above a little brass and lavender observatory at the center, bioluminescent blue garden edges and tiny stars.
+- [kristallgrotte.webp](public/art/districts/kristallgrotte.webp) — A luminous amethyst cave, clusters of luminous cyan and purple crystals to either side, arch in the middle and blue reflections in wet stone.
+- [herbstwald.webp](public/art/districts/herbstwald.webp) — Warm amber and scarlet forest, copper and gold miniature maple canopies, small timber covered bridge in the middle, a clear copper-pink autumn sky.
+- [vulkanhafen.webp](public/art/districts/vulkanhafen.webp) — A playful toy volcanic harbor, orange sunset, slate basalt, a distant small volcano and red-orange glowing lava channels, tiny harbour beacons and steamy rocks.
+- [polarlichtstation.webp](public/art/districts/polarlichtstation.webp) — A snowy toy expedition station in indigo polar twilight, small glass-roofed cyan research cabin in the centre, evergreen pines and ice to the sides, mint aurora ribbons.

@@ -40,7 +40,7 @@ for (const [engine, options, device, name] of launch) {
     await page.locator('.hero canvas').waitFor()
     await page.waitForFunction(() => navigator.serviceWorker.controller?.state === 'activated')
     await button('Level wählen').click()
-    assert.equal(await page.locator('.level-card').count(), 20)
+    assert.equal(await page.locator('.level-card').count(), 40)
     assert.equal(await page.locator('.level-card:enabled').count(), 1)
     await button(/^Level 1,/).click()
     if (device.hasTouch) await page.addStyleTag({ content: '.play-stage { --game-safe-top: 62px; --game-safe-bottom: 34px }' })
@@ -65,7 +65,7 @@ for (const [engine, options, device, name] of launch) {
     assert.ok(Math.abs(fit.ratio - SCENE_FRAME.width / SCENE_FRAME.height) < .001)
     assert.equal(fit.headerTop, 0)
     assert.equal(fit.headerBottom, fit.statusTop)
-    assert.equal(fit.headerColor, 'rgb(16, 75, 81)')
+    assert.equal(fit.headerColor, 'rgb(21, 78, 74)')
     if (device.hasTouch) {
       assert.ok(fit.sideGap < 1)
       const reducedHeight = await page.evaluate(() => {
@@ -79,7 +79,12 @@ for (const [engine, options, device, name] of launch) {
       })
       assert.ok(reducedHeight.footer <= reducedHeight.visible - 34)
     }
-    assert.deepEqual(new Set(await page.locator('.seat-tag').allTextContents()), new Set(['8', '16', '28']))
+    assert.equal(await page.locator('#vehicle-targets .seat-tag, [data-slot][data-number]').count(), 0)
+    const field = page.locator('.field')
+    await field.dispatchEvent('pointerdown', { pointerType: 'touch', pointerId: 41, isPrimary: true, button: 0, clientX: 20, clientY: 20 })
+    await page.locator('.play-stage[data-speed="2"]').waitFor()
+    await field.dispatchEvent('pointercancel', { pointerType: 'touch', pointerId: 41 })
+    await page.locator('.play-stage[data-speed="1"]').waitFor()
     assert.equal(await page.locator('.bay-lock').count(), 4)
     await send(waiting.id)
     assert.equal(await page.locator('.bay-seat-count').innerText(), String(waitingTraffic.parked[0].left))

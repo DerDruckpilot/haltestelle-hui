@@ -3,7 +3,7 @@ import {
 } from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { COLORS, VEHICLES } from './game.js'
+import { COLORS, MYSTERY_INK, VEHICLES } from './game.js'
 
 const vehicleForms = new Map()
 const paint = new Map()
@@ -17,7 +17,7 @@ const fixedInks = {
 function vehicleMaterial(name, index) {
   const key = name + ':' + index
   if (paint.has(key)) return paint.get(key)
-  const main = new Color(COLORS[index].hex)
+  const main = new Color((COLORS[index] ?? MYSTERY_INK).hex)
   const highlight = main.clone().lerp(new Color('#fff2ce'), .095)
   const [color, roughness] = fixedInks[name] ?? [
     name === 'roof' ? highlight : name === 'lip' ? main.clone().multiplyScalar(.72) : main, .27,
@@ -68,15 +68,29 @@ function vehicleForm(type) {
   // has a longer body, while its wheels and the curvature of its edges stay round.
   const { box, bulb, add, pack } = modelParts({ x: width, y: height, z: length })
   const car = type === 'car'
-  const bus = type === 'bus'
+  const articulated = type === 'articulated'
+  const bus = type === 'bus' || articulated
   const roofDepth = car ? .53 : bus ? .91 : .76
   const roofCenter = car ? .033 : bus ? 0 : .035
 
   box('rubber', .84, .13, .89, 0, .16, 0, .062)
-  box('lip', .95, .27, .98, 0, .32, 0, .121)
-  box('body', 1, car ? .36 : .49, .99, 0, car ? .50 : .55, 0, .143)
-  box('body', .91, car ? .31 : .40, roofDepth, 0, car ? .769 : .779, roofCenter, .13)
-  box('roof', .89, car ? .12 : .16, roofDepth * .97, 0, car ? .92 : .913, roofCenter, .074)
+  if (articulated) {
+    box('rubber', .78, .68, .26, 0, .60, .01, .12)
+    for (const z of [-.278, .277]) {
+      box('lip', .95, .27, .43, 0, .32, z, .11)
+      box('body', 1, .53, .43, 0, .58, z, .115)
+      box('body', .91, .40, .40, 0, .776, z, .10)
+      box('roof', .89, .16, .38, 0, .913, z, .068)
+    }
+    for (const z of [-.069, -.030, .009, .048, .087]) {
+      box('seal', .84, .68, .021, 0, .61, z, .076)
+    }
+  } else {
+    box('lip', .95, .27, .98, 0, .32, 0, .121)
+    box('body', 1, car ? .36 : .49, .99, 0, car ? .50 : .55, 0, .143)
+    box('body', .91, car ? .31 : .40, roofDepth, 0, car ? .769 : .779, roofCenter, .13)
+    box('roof', .89, car ? .12 : .16, roofDepth * .97, 0, car ? .92 : .913, roofCenter, .074)
+  }
   if (car) {
     box('roof', .89, .140, .23, 0, .646, -.350, .066)
     box('body', .91, .126, .15, 0, .64, .408, .056)
@@ -94,12 +108,13 @@ function vehicleForm(type) {
   for (const sign of [-1, 1]) {
     box('seal', .245, .016, .022, sign * .14, windshieldY - .068, front - .038, .008, 0, sign * .12)
   }
-  const panes = bus ? 5 : car ? 2 : 3
+  const panes = articulated ? 7 : bus ? 5 : car ? 2 : 3
   for (const x of [-.459, .459]) {
     const sign = Math.sign(x)
     const rowDepth = roofDepth * .88
     for (let i = 0; i < panes; i++) {
       const z = roofCenter + rowDepth * ((i + .5) / panes - .5)
+      if (articulated && Math.abs(z) < .145) continue
       box('seal', .036, .239, rowDepth / panes - .009, x, .742, z, .019)
       box('glass', .045, .189, rowDepth / panes - .033, x, .751, z, .017)
       box('tint', .056, .021, rowDepth / panes - .062, x, .813, z, .008)
@@ -138,7 +153,7 @@ function vehicleForm(type) {
     box('seal', .095, .049, .049, side * .482, .727, front - .02, .018)
     box('body', .092, .090, .092, side * .538, .742, front - .02, .033)
     box('chrome', .063, .055, .015, side * .545, .752, front + .029, .013)
-    for (const axle of [-.317, .324]) {
+    for (const axle of articulated ? [-.36, -.17, .36] : [-.317, .324]) {
       const radius = width * (car ? .146 : .165)
       const wheel = new CylinderGeometry(radius, radius, width * .127, 14)
       wheel.rotateZ(Math.PI / 2)
@@ -156,6 +171,9 @@ function vehicleForm(type) {
     box('roof', .43, .035, .229, 0, .993, .262, .017)
     for (let row = 0; row < 3; row++) box('lip', .331, .013, .017, 0, 1.013, .205 + row * .050, .006)
     box('seal', .34, .054, .027, 0, .861, -.477, .011)
+  } else if (type === 'shuttle') {
+    box('glass', .60, .048, .26, 0, .988, .183, .025)
+    box('chrome', .49, .014, .025, 0, 1.020, .178, .009)
   } else if (!car) {
     box('roof', .41, .019, .197, 0, .996, .278, .009)
     for (const x of [-.130, 0, .130]) box('lip', .016, .010, .119, x, 1.009, .278, .005)

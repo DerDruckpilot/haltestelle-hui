@@ -88,7 +88,7 @@ export class Crowd {
     for (let seat = 0; seat < state.ring.length; seat++) {
       const id = state.ring[seat]
       if (id < 0) continue
-      ringPosition(seat, time, this.point)
+      ringPosition(seat, time, this.point, state.ring.length)
       this.add(id, time, true)
     }
     const elapsed = Math.max(0, time - (this.lastTime ?? time))

@@ -2,7 +2,8 @@ import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { COLORS, COLOR_GLYPHS, CURRENT_LAYOUT, DIRECTIONS, DISTRICTS, onBoard, VEHICLES } from './game.js'
+import { COLORS, COLOR_GLYPHS, DIRECTIONS, DISTRICTS, MYSTERY_COLOR, MYSTERY_INK, mysteryHidden, onBoard, VEHICLES } from './game.js'
+import { districtArt } from './districts.js'
 import { toyVehicle } from './miniatures.js'
 import { Crowd, inletCurve } from './crowd.js'
 import { PlazaEffects } from './plaza-effects.js'
@@ -138,7 +139,7 @@ function arrowShape() {
 
 function vehicle(models, color, length, width, direction = 0, hasArrow = true, showSymbols = true, type = 'bus', height = width * .92, glossy = true) {
   const shell = new T.Group()
-  const palette = COLORS[color]
+  const palette = COLORS[color] ?? MYSTERY_INK
   if (glossy) {
     shell.add(toyVehicle(type, color, width / VEHICLES[type].width))
   } else {
@@ -160,7 +161,7 @@ function vehicle(models, color, length, width, direction = 0, hasArrow = true, s
     shadowArrow.scale.setScalar(width * .99)
     const arrow = add(shell, geometry('roof-arrow', arrowShape), roofWhite, 0, y + .018, roofZ)
     arrow.scale.setScalar(width * .95)
-    if (showSymbols) {
+    if (showSymbols || color === MYSTERY_COLOR) {
       const badge = new T.Mesh(geometry('color-badge', () => {
         const plane = new T.PlaneGeometry(1, 1)
         plane.rotateX(-Math.PI / 2)
@@ -194,7 +195,7 @@ function symbolMaterial(color) {
     draw.textAlign = 'center'
     draw.textBaseline = 'middle'
     draw.font = '75px sans-serif'
-    draw.fillText(COLOR_GLYPHS[color], 48, 52)
+    draw.fillText(COLOR_GLYPHS[color] ?? '?', 48, 52)
     const texture = new T.CanvasTexture(canvas)
     texture.colorSpace = T.SRGBColorSpace
     symbols.set(color, new T.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, toneMapped: false }))
@@ -531,7 +532,7 @@ const LOT_Z = 6.25
 const LOT_FRONT = -.54
 const LOT_REAR = 12.51
 const DRIVE_LANE_Z = -.66
-const PARKED_SCALE = { car: .96, van: .94, bus: .74 }
+const PARKED_SCALE = { car: .96, van: .94, bus: .74, shuttle: .96, articulated: .58 }
 
 function modelSize(type, scale) {
   const { length, width, height } = VEHICLES[type]
@@ -638,25 +639,33 @@ function parkFallback(group, level) {
   plantedIsland(group, level.district)
 }
 
-function gameScenery(group) {
-  const apron = roadMaterial('road-apron', ['#555e68', '#424c58'], 1, 1)
-  const dock = roadMaterial('road-dock', ['#3e4c57', '#4b5965'], 1, 1)
-  const lot = roadMaterial('road-lot', ['#333e49', '#414c58'], 1, 1)
+function gameScenery(group, district) {
+  const road = new T.Color(district.road)
+  const shade = amount => '#' + road.clone().multiplyScalar(amount).getHexString()
+  const apron = roadMaterial(district.art + '-apron', [shade(1.14), shade(.84)], 1, 1)
+  const dock = roadMaterial(district.art + '-dock', [shade(.75), shade(1.09)], 1, 1)
+  const lot = roadMaterial(district.art + '-lot', [shade(.83), shade(.96)], 1, 1)
   floor(group, 13.4, 19.07, 5.56, .012, apron)
   slab(group, 11.92, 2.73, .76, -2.19, .037, '#9b7d74')
-  slab(group, 11.75, 2.62, .72, -2.19, .041, '#f1d1bc')
+  slab(group, 11.75, 2.62, .72, -2.19, .041, district.rim)
   slab(group, 11.35, 2.42, .66, -2.11, .049, dock)
   const depth = LOT_REAR - LOT_FRONT
   const center = (LOT_REAR + LOT_FRONT) * .5
   slab(group, 12.10, depth, .68, center, .044, '#78656a')
   slab(group, 12.02, depth - .08, .62, center, .056, '#e3ab90')
-  slab(group, 11.94, depth - .15, .58, center, .063, '#ffe1c7')
+  slab(group, 11.94, depth - .15, .58, center, .063, district.rim)
   slab(group, 11.75, depth - .37, .49, center, .070, lot)
   for (const side of [-1, 1]) {
     cone(group, side * 5.73, LOT_FRONT + .28, .074)
     cone(group, side * 5.73, LOT_REAR - .26, .074)
     dockLantern(group, side * 5.60, -1.33)
-    flowerPot(group, side * 6.08, -2.70)
+    if (district.art === 'blumenpark' || district.art === 'herbstwald') flowerPot(group, side * 6.08, -2.70)
+    else {
+      cylinder(group, .34, .11, district.ink, side * 5.98, .15, -2.73)
+      const ornament = new T.OctahedronGeometry(.32)
+      const gem = add(group, ornament, district.rim, side * 5.98, .47, -2.73)
+      gem.scale.set(.74, 1.25, .74)
+    }
   }
 }
 
@@ -734,13 +743,14 @@ function travelProgress(time) {
 }
 
 export class World {
-  constructor(host, models, { level, state, reduceMotion = false, showSymbols = true, onFrame } = {}) {
+  constructor(host, models, { level, state, reduceMotion = false, showSymbols = true, onFrame, clockRate = () => 1 } = {}) {
     this.host = host
     this.models = models
     this.level = level
     this.reduceMotion = reduceMotion
     this.showSymbols = showSymbols
     this.onFrame = onFrame
+    this.clockRate = clockRate
     this.scene = sceneFor(level)
     this.renderer = new T.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' })
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
@@ -769,14 +779,14 @@ export class World {
     this.busMeshes = new Map()
     this.parkedMeshes = new Map()
     if (level) {
+      const district = DISTRICTS[level.district]
       this.cellX = Math.min(10.8 / level.width, 1.37)
       this.cellZ = Math.min(12.2 / level.height, 1.54)
-      gameScenery(this.scenery)
+      gameScenery(this.scenery, district)
       mergeScenery(this.scenery)
       this.plaza = document.createElement('img')
       this.plaza.className = 'plaza-art'
       this.plaza.alt = ''
-      this.plaza.dataset.district = level.district
       this.plaza.addEventListener('error', () => {
         if (this.disposed) return
         this.plaza.remove()
@@ -790,12 +800,17 @@ export class World {
       }, { once: true })
       this.plaza.src = root + 'art/blumenpark.webp'
       host.prepend(this.plaza)
+      const verge = document.createElement('div')
+      verge.className = 'plaza-verge'
+      const scenery = root + districtArt(district)
+      verge.style.backgroundImage = 'url("' + scenery + '")'
+      host.prepend(verge)
       const horizon = document.createElement('img')
       horizon.className = 'park-horizon'
       horizon.alt = ''
-      horizon.src = root + 'art/blumenpark-pavillon.webp'
+      horizon.src = scenery
       host.append(horizon)
-      this.effects = new PlazaEffects(host)
+      this.effects = new PlazaEffects(host, district)
       this.crowd = new Crowd(this.scene, level)
       this.updateState(state)
     } else heroScenery(this.scenery, models)
@@ -847,7 +862,7 @@ export class World {
   dimensions(bus) {
     const type = this.level.layout === 1 && bus.length === 2 ? 'van' : bus.type
     const unit = Math.min(this.cellX, this.cellZ)
-    return modelSize(type, this.level.layout === CURRENT_LAYOUT ? unit * .98 : unit * .91)
+    return modelSize(type, this.level.layout >= 4 ? unit * .98 : unit * .91)
   }
 
   project(point) {
@@ -855,36 +870,29 @@ export class World {
     return { x: (p.x + 1) * 50, y: (1 - p.y) * 50 }
   }
 
+  heading(bus) {
+    const { x, y } = DIRECTIONS[bus.direction]
+    return Math.atan2(-x * this.cellX, -y * this.cellZ)
+  }
+
   busBox(bus) {
-    const direction = DIRECTIONS[bus.direction]
     const { length, width, height } = this.dimensions(bus)
     const point = this.center(bus, .077 + height * .73)
-    const front = point.clone()
-    front.x += direction.x * length / 2
-    front.z += direction.y * length / 2
-    const side = point.clone()
-    side.x += direction.y * width / 2
-    side.z += direction.x * width / 2
+    const heading = this.heading(bus)
+    const front = point.clone().add(new T.Vector3(-Math.sin(heading) * length / 2, 0, -Math.cos(heading) * length / 2))
+    const side = point.clone().add(new T.Vector3(Math.cos(heading) * width / 2, 0, -Math.sin(heading) * width / 2))
     const a = this.project(front)
     const b = this.project(side)
     const center = this.project(point)
     return {
       ...center,
-      width: 2 * Math.max(Math.abs(a.x - center.x), Math.abs(b.x - center.x)),
-      height: 2 * Math.max(Math.abs(a.y - center.y), Math.abs(b.y - center.y)),
+      width: 2 * (Math.abs(a.x - center.x) + Math.abs(b.x - center.x)),
+      height: 2 * (Math.abs(a.y - center.y) + Math.abs(b.y - center.y)),
     }
   }
 
   slotPoint(index) {
     return new T.Vector3(bayX(index), .109, BAY_Z)
-  }
-
-  bayCounter(index, bus) {
-    const { type } = this.dimensions(bus)
-    const { length, width, height } = modelSize(type, PARKED_SCALE[type])
-    const corner = new T.Vector3(width * .44, height * .46, length * .38)
-    corner.applyAxisAngle(T.Object3D.DEFAULT_UP, BAY_ANGLE)
-    return this.slotPoint(index).add(corner)
   }
 
   paintBays(state) {
@@ -922,11 +930,18 @@ export class World {
     this.state = state
     for (const bus of this.level.buses) {
       const present = onBoard(state, bus.id)
-      const object = this.busMeshes.get(bus.id)
+      let object = this.busMeshes.get(bus.id)
+      const hidden = present && Boolean(mysteryHidden(this.level, state, bus))
+      if (present && object && object.userData.hidden !== hidden) {
+        object.removeFromParent()
+        object = undefined
+      }
       if (present && !object) {
         const { length, width, height, type } = this.dimensions(bus)
-        const busMesh = vehicle(this.models, bus.color, length, width, bus.direction, true, this.showSymbols, type, height)
+        const busMesh = vehicle(this.models, hidden ? MYSTERY_COLOR : bus.color, length, width, bus.direction, true, this.showSymbols, type, height)
         busMesh.position.copy(this.center(bus))
+        busMesh.rotation.y = this.heading(bus)
+        busMesh.userData.hidden = hidden
         this.busMeshes.set(bus.id, busMesh)
         this.buses.add(busMesh)
       } else if (!present && object && this.driving !== bus.id) {
@@ -955,14 +970,18 @@ export class World {
     const start = object.position.clone()
     const direction = DIRECTIONS[bus.direction]
     const roadZ = DRIVE_LANE_Z
-    const edge = start.clone()
-    if (direction.x) edge.x = direction.x * 5.70
-    else edge.z = direction.y > 0 ? LOT_REAR - .17 : roadZ
+    const dx = direction.x * this.cellX
+    const dz = direction.y * this.cellZ
+    const edgeZ = direction.y > 0 ? LOT_REAR - .17 : roadZ
+    const across = dx ? (direction.x * 5.70 - start.x) / dx : Infinity
+    const depth = dz ? (edgeZ - start.z) / dz : Infinity
+    const distance = Math.min(across, depth)
+    const edge = new T.Vector3(start.x + distance * dx, start.y, start.z + distance * dz)
     const slot = this.slotPoint(slotIndex)
     const lane = (direction.x || Math.sign(edge.x) || 1) * 5.70
     const points = [start, edge]
-    if (direction.y > 0) points.push(new T.Vector3(lane, .13, edge.z))
-    if (direction.y >= 0) points.push(new T.Vector3(lane, .15, roadZ))
+    if (depth < across && direction.y > 0) points.push(new T.Vector3(lane, .13, edge.z))
+    if (edge.z > roadZ + .01) points.push(new T.Vector3(lane, .15, roadZ))
     const entry = new T.Vector3(slot.x + Math.tan(BAY_ANGLE) * (roadZ - slot.z), .15, roadZ)
     points.push(entry, slot)
     const path = drivingCurve(points)
@@ -971,7 +990,7 @@ export class World {
     const dockScale = to.width / from.width
     this.driving = bus.id
     try {
-      const travelTime = Math.max(900, path.getLength() * 106)
+      const travelTime = Math.max(760, path.getLength() * 91)
       await this.animate(travelTime, time => {
         const progress = travelProgress(time)
         object.position.copy(path.getPoint(progress))
@@ -993,7 +1012,7 @@ export class World {
     const exit = slot < 3 ? -7 : 7
     const road = new T.Vector3(from.x + Math.tan(BAY_ANGLE) * (DRIVE_LANE_Z - from.z), from.y, DRIVE_LANE_Z)
     const path = drivingCurve([from, road, new T.Vector3(exit, from.y, road.z)])
-    this.animate(Math.max(820, path.getLength() * 106), time => {
+    this.animate(Math.max(710, path.getLength() * 91), time => {
       const progress = travelProgress(time)
       object.position.copy(path.getPoint(progress))
       const tangent = path.getTangent(progress)
@@ -1014,10 +1033,13 @@ export class World {
 
   animate(duration, draw) {
     return new Promise(resolve => {
-      const start = performance.now()
+      let previous = performance.now()
+      let elapsed = 0
       const step = time => {
         if (this.disposed) return resolve()
-        const progress = Math.min(1, (time - start) / duration)
+        elapsed += Math.max(0, Math.min(1000, time - previous)) * this.clockRate()
+        previous = time
+        const progress = Math.min(1, elapsed / duration)
         draw(progress)
         this.render()
         if (progress === 1) resolve()

@@ -1,4 +1,5 @@
-import { RING_SIZE } from './walkway.js'
+import { LEGACY_RING_SIZE, RING_SIZE } from './walkway.js'
+export { DISTRICTS } from './districts.js'
 
 export const COLORS = [
   { name: 'Koralle', hex: '#e92962', dark: '#a82c56', light: '#ffe0e7', mark: 'heart' },
@@ -21,13 +22,10 @@ export const DIRECTIONS = [
   { x: 1, y: 0, name: 'rechts', rotation: -Math.PI / 2 },
   { x: 0, y: 1, name: 'unten', rotation: Math.PI },
   { x: -1, y: 0, name: 'links', rotation: Math.PI / 2 },
-]
-
-export const DISTRICTS = [
-  { name: 'Blumenpark', icon: 'flower-2', color: '#d5f4d7', ink: '#247154', turf: '#9fdf9a', road: '#8287a2' },
-  { name: 'Sonnenbucht', icon: 'sun', color: '#fff0c5', ink: '#916021', turf: '#f2d7a1', road: '#85879a' },
-  { name: 'Wolkenviertel', icon: 'cloud', color: '#dfeaff', ink: '#4c61a1', turf: '#a6dcca', road: '#777fa7' },
-  { name: 'Sterneninsel', icon: 'sparkles', color: '#ede2ff', ink: '#7253a1', turf: '#bcb6e9', road: '#73739a' },
+  { x: 1, y: -1, name: 'rechts oben', rotation: -Math.PI / 4 },
+  { x: 1, y: 1, name: 'rechts unten', rotation: -Math.PI * .75 },
+  { x: -1, y: 1, name: 'links unten', rotation: Math.PI * .75 },
+  { x: -1, y: -1, name: 'links oben', rotation: Math.PI / 4 },
 ]
 
 // Vehicle counts, board dimensions, colours, platforms and largest queue group.
@@ -58,9 +56,11 @@ export const VEHICLES = {
   car: { name: 'Kleinwagen', seats: 8, cells: 2, length: 1.62, width: .80, height: .55 },
   van: { name: 'Kleinbus', seats: 16, cells: 2, length: 1.91, width: .86, height: .65 },
   bus: { name: 'Stadtbus', seats: 28, cells: 3, length: 2.87, width: .90, height: .72 },
+  shuttle: { name: 'Express-Shuttle', seats: 12, cells: 2, length: 1.79, width: .83, height: .61 },
+  articulated: { name: 'Gelenkbus', seats: 36, cells: 4, length: 3.72, width: .89, height: .73 },
 }
 
-export const CURRENT_LAYOUT = 4
+export const CURRENT_LAYOUT = 5
 const expandedPlans = [
   [11, 7, 8, 3, 5, 1], [16, 8, 9, 4, 5, 2], [20, 9, 9, 4, 5, 2],
   [21, 9, 9, 4, 5, 2], [22, 9, 9, 5, 4, 2],
@@ -80,13 +80,34 @@ const originalLevels = originalPlans.map((plan, i) => describeLevel(plan, i, 1))
 const expandedLevels = expandedPlans.map((plan, i) => describeLevel([originalPlans[i][0], ...plan], i, 2))
 const colorsByLevel = [6, 6, 7, 7, 7, 8, 8, 8, 8, 9, 9, 9, 9, 10, 10, 10, 10, 11, 11, 11]
 const challengeLevels = expandedLevels.map((level, i) => ({ ...level, colors: colorsByLevel[i], layout: 3 }))
-export const LEVELS = challengeLevels.map((level, i) => ({ ...level,
+const denseLevels = challengeLevels.map((level, i) => ({ ...level,
   count: 34 + i, width: i < 11 ? 14 : 15, height: i < 5 ? 14 : i < 14 ? 15 : 16,
-  colors: Math.max(8, level.colors), layout: CURRENT_LAYOUT,
+  colors: Math.max(8, level.colors), layout: 4,
 }))
+const newNames = [
+  'Funkelgang', 'Blaue Ader', 'Unter Tage', 'Prismenkreuzung', 'Die große Druse',
+  'Goldener Pfad', 'Blätterwirbel', 'Am Holzsteg', 'Kastanienfahrt', 'Kupferabend',
+  'Am Basaltkai', 'Rote Bucht', 'Durch die Glut', 'Kran am Krater', 'Feuer und Wasser',
+  'Erste Spur im Schnee', 'Eiskristall', 'Die Polarnacht', 'Grünes Leuchten', 'Letzte Fahrt im Nordlicht',
+]
+// These layouts were checked with the live traffic clock and the planned number of bays.
+const seedOffsets = { 4: 24578, 12: 12289, 14: 12289, 17: 12289, 27: 36867, 30: 12289,
+  32: 24578, 34: 36867, 36: 49156, 39: 12289, 40: 24578 }
+export const LEVELS = [...denseLevels, ...newNames.map((name, i) => ({
+  id: i + 21, name, count: 44 + Math.floor(i * .6), width: 15 + Number(i >= 10), height: 16 + Number(i >= 10),
+  colors: i < 5 ? 9 : i < 15 ? 10 : 11, district: 4 + Math.floor(i / 5), slots: 4,
+}))].map(level => ({ ...level, layout: CURRENT_LAYOUT, ringSize: RING_SIZE,
+  plannedPlaces: level.id < 26 ? 3 : level.id < 36 ? 4 : 5 }))
+
+export const MYSTERY_INK = { name: 'Verdecktes Fahrzeug', hex: '#292a37', dark: '#141520', light: '#c1accb', mark: 'help' }
+export const MYSTERY_COLOR = COLORS.length
 
 function vehicleOrder(level) {
   const typePattern = ['van', 'car', 'bus', 'van', 'car', 'van', 'bus', 'bus', 'van', 'car']
+  if (level.layout === CURRENT_LAYOUT && level.id > 20) {
+    typePattern[3] = 'shuttle'
+    typePattern[6] = level.id >= 27 ? 'articulated' : 'shuttle'
+  }
   return Array.from({ length: level.count }, (_, index) => typePattern[index % typePattern.length])
 }
 
@@ -111,26 +132,41 @@ function placement(level, x, y, direction, length) {
   const inside = (col, row) => col >= 0 && col < level.width && row >= 0 && row < level.height
   const cells = []
   const travel = []
+  const diagonal = Boolean(step.x && step.y)
   for (let i = 0; i < length; i++) {
     const col = x - i * step.x
     const row = y - i * step.y
     if (!inside(col, row)) return null
     cells.push(row * level.width + col)
+    // Reserve both corners between successive diagonal cells.
+    if (diagonal && i) cells.push(row * level.width + col + step.x, (row + step.y) * level.width + col)
   }
   for (let i = 1; inside(x + i * step.x, y + i * step.y); i++) {
-    travel.push((y + i * step.y) * level.width + x + i * step.x)
+    const col = x + i * step.x
+    const row = y + i * step.y
+    travel.push(row * level.width + col)
+    if (diagonal) travel.push(row * level.width + col - step.x, (row - step.y) * level.width + col)
   }
   return { x, y, direction, length, cells, travel }
 }
 
+const parkingClusters = [[.19, .19], [.51, .26], [.82, .17], [.24, .52], [.68, .53], [.17, .83], [.57, .81], [.84, .84]]
+
 function candidateBuses(level) {
-  const options = { 2: [], 3: [] }
-  for (const length of [2, 3]) {
+  const options = { 2: [], 3: [], 4: [] }
+  const current = level.layout === CURRENT_LAYOUT
+  for (const length of current && level.id >= 27 ? [2, 3, 4] : [2, 3]) {
     for (let y = 0; y < level.height; y++) {
       for (let x = 0; x < level.width; x++) {
-        for (let direction = 0; direction < 4; direction++) {
+        for (let direction = 0; direction < (current && level.id >= 6 && length < 4 ? 8 : 4); direction++) {
           const bus = placement(level, x, y, direction, length)
-          if (bus) options[length].push(bus)
+          if (!bus) continue
+          const { x: dx, y: dy } = DIRECTIONS[direction]
+          const back = (bus.length - 1) / 2
+          const cluster = level.layout >= 4 ? Math.min(...parkingClusters.map(([cx, cy]) =>
+            Math.hypot((x - dx * back) / (level.width - 1) - cx, (y - dy * back) / (level.height - 1) - cy))) : 0
+          const middle = Math.min(x, y, level.width - 1 - x, level.height - 1 - y)
+          options[length].push({ bus, cluster, middle })
         }
       }
     }
@@ -138,29 +174,25 @@ function candidateBuses(level) {
   return options
 }
 
-function buildParkingLot(level, random, types) {
-  const options = candidateBuses(level)
+function buildParkingLot(level, random, types, options = candidateBuses(level)) {
   const targetLong = Math.floor(Math.max(0, level.id - 2) / 2)
   for (let attempt = 0; attempt < 90; attempt++) {
     const ordered = []
     const occupied = new Set()
     const waitingRoutes = new Set()
-    const dense = level.layout === CURRENT_LAYOUT
-    const pockets = [[.19, .19], [.51, .26], [.82, .17], [.24, .52], [.68, .53], [.17, .83], [.57, .81], [.84, .84]]
+    const dense = level.layout >= 4
     for (let index = level.count - 1; index >= 0; index--) {
-      const long = types ? VEHICLES[types[index]].cells === 3
-        : targetLong > 0 && (index * targetLong % level.count) + targetLong >= level.count
+      const length = types ? VEHICLES[types[index]].cells
+        : targetLong > 0 && (index * targetLong % level.count) + targetLong >= level.count ? 3 : 2
+      const angle = level.layout === CURRENT_LAYOUT && level.id >= 6 && index >= 6 && length < 4
+        && (index + level.id) % (level.id > 20 ? 11 : 13) === 0
       let choice
       let high = -Infinity
-      for (const candidate of options[long ? 3 : 2]) {
+      for (const { bus: candidate, cluster, middle } of options[length]) {
+        if ((candidate.direction >= 4) !== angle) continue
         if (candidate.cells.some(cell => occupied.has(cell)) || candidate.travel.some(cell => occupied.has(cell))) continue
         const blocks = candidate.cells.filter(cell => waitingRoutes.has(cell)).length
-        const middle = Math.min(candidate.x, candidate.y, level.width - 1 - candidate.x, level.height - 1 - candidate.y)
         const pressure = dense ? 1.6 + level.id / 18 : types ? .18 + level.id / 15 : .5 + level.id / 16
-        const dx = DIRECTIONS[candidate.direction].x * (candidate.length - 1) / 2
-        const dy = DIRECTIONS[candidate.direction].y * (candidate.length - 1) / 2
-        const cluster = dense ? Math.min(...pockets.map(([x, y]) =>
-          Math.hypot((candidate.x - dx) / (level.width - 1) - x, (candidate.y - dy) / (level.height - 1) - y))) : 0
         const score = 4 * random() + blocks * pressure + middle * .15 + candidate.travel.length * .10 - cluster * 10
         if (score > high) {
           high = score
@@ -179,32 +211,37 @@ function buildParkingLot(level, random, types) {
 
 function challengePuzzle(level) {
   const types = vehicleOrder(level)
+  const options = candidateBuses(level)
+  const capacity = level.ringSize ?? LEGACY_RING_SIZE
+  const firstWaiting = level.plannedPlaces > 3 ? level.plannedPlaces - 1 : 0
   const total = types.reduce((sum, type) => sum + VEHICLES[type].seats, 0)
   let parking
   let delayed
   let random
   for (let attempt = 0; attempt < 90; attempt++) {
-    random = randomWith(16414 + level.id * 53271 + attempt * 8191 + (level.layout === CURRENT_LAYOUT ? 27001 : 0))
-    parking = buildParkingLot(level, random, types)
+    const offset = level.layout === CURRENT_LAYOUT ? seedOffsets[level.id] ?? 0 : 0
+    random = randomWith(16414 + level.id * 53271 + attempt * 8191 + (level.layout >= 4 ? 27001 : 0) + offset)
+    parking = buildParkingLot(level, random, types, options)
     const across = parking.filter(bus => DIRECTIONS[bus.direction].x).length
     if (Math.min(across, parking.length - across) < 3) continue
-    if (level.layout === CURRENT_LAYOUT) {
+    if (level.layout >= 4) {
       const sections = new Set(parking.map(({ x, y }) => Math.floor(y * 3 / level.height) * 3 + Math.floor(x * 3 / level.width)))
       if ([0, 2, 6, 8].some(section => !sections.has(section))) continue
     }
     const occupied = new Set(parking.flatMap(bus => bus.cells))
     const exits = parking.flatMap((bus, id) => !bus.travel.some(cell => occupied.has(cell)) ? [id] : [])
-    if (level.layout === CURRENT_LAYOUT && exits.length > Math.max(8, Math.ceil(level.count * .26) - Math.floor(level.id / 7))) continue
+    if (level.layout >= 4 && exits.length > Math.max(8, Math.ceil(level.count * .26) - Math.floor(Math.min(level.id, 20) / 7))) continue
     delayed = exits.filter(id => id >= 5).slice(-3)
     const delayedSeats = delayed.reduce((sum, id) => sum + VEHICLES[types[id]].seats, 0)
-    if (delayed.length === 3 && total - delayedSeats >= RING_SIZE) break
+    if (delayed.length === 3 && total - delayedSeats >= capacity) break
     delayed = null
   }
   if (!delayed) throw new Error('Kein gültiger Fahrplan für Level ' + level.id)
 
-  const earlyColors = Array.from({ length: level.colors - delayed.length }, (_, color) => color)
-  const delayedColors = Array.from({ length: delayed.length }, (_, i) => earlyColors.length + i)
+  const earlyColors = Array.from({ length: level.colors - delayed.length - firstWaiting }, (_, color) => color + firstWaiting)
+  const delayedColors = Array.from({ length: delayed.length }, (_, i) => level.colors - delayed.length + i)
   const regularPassengers = []
+  const waitingPassengers = []
   const waves = []
   let regular = 0
   let colors = earlyColors
@@ -213,7 +250,10 @@ function challengePuzzle(level) {
     const seats = VEHICLES[type].seats
     const late = delayed.indexOf(id)
     let color
-    if (late >= 0) {
+    if (id < firstWaiting) {
+      color = id
+      waitingPassengers.push(...Array(seats).fill(color))
+    } else if (late >= 0) {
       color = delayedColors[late]
       waves.push({ color, seats: seats - 4 })
     } else {
@@ -221,12 +261,15 @@ function challengePuzzle(level) {
       color = colors[regular++ % earlyColors.length]
       regularPassengers.push(...Array(seats).fill(color))
     }
-    return { ...spot, id, color, type, seats }
+    const mystery = level.layout === CURRENT_LAYOUT && level.id >= 11 && id > 4
+      && (id * 7 + level.id * 3) % (level.id >= 21 ? 9 : 13) === 0
+    return { ...spot, id, color, type, seats, mystery }
   })
-  const queue = regularPassengers.splice(0, RING_SIZE)
+  const queue = regularPassengers.splice(0, capacity)
   // A few riders for each late bus are already visible. Parking all three before
   // freeing space in the ring leaves too few matching riders to fill any of them.
-  for (let i = 0; i < 12; i++) queue.splice(5 + i * 8, 0, delayedColors[i % delayedColors.length])
+  for (let i = 0; i < 12; i++) queue.splice(5 + i * (level.ringSize ? 5 : 8), 0, delayedColors[i % delayedColors.length])
+  queue.push(...waitingPassengers)
   for (const { color, seats } of waves) queue.push(...Array(seats).fill(color))
   queue.push(...regularPassengers)
   return { ...level, buses, queue }
@@ -275,7 +318,7 @@ function makePuzzle(level) {
 
 const puzzles = new Map()
 export function getLevel(id, layout = CURRENT_LAYOUT) {
-  const metadata = (layout === 1 ? originalLevels : layout === 2 ? expandedLevels : layout === 3 ? challengeLevels : LEVELS)[id - 1]
+  const metadata = ([null, originalLevels, expandedLevels, challengeLevels, denseLevels][layout] ?? LEVELS)[id - 1]
   if (!metadata) throw new RangeError('Unbekanntes Level')
   const key = metadata.layout + ':' + id
   if (!puzzles.has(key)) puzzles.set(key, makePuzzle(metadata))
@@ -294,8 +337,10 @@ export function remaining(level, state) {
 }
 
 export function blockers(level, state, bus) {
-  return remaining(level, state).filter(other => other.id !== bus.id && other.cells.some(cell => bus.travel.includes(cell)))
+  return level.buses.filter(other => other.id !== bus.id && onBoard(state, other.id) && other.cells.some(cell => bus.travel.includes(cell)))
 }
+
+export const mysteryHidden = (level, state, bus) => bus.mystery && blockers(level, state, bus).length > 0
 
 export function move(level, state, id) {
   const bus = level.buses[id]

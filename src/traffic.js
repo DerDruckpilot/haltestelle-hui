@@ -1,5 +1,5 @@
 import { blockers, onBoard, remaining } from './game.js'
-import { BAY_COUNT, BOARDING_SPEED, FEEDER_SPEED, RING_SIZE, RING_SPEED, ROUTE_VERSION, boardingPath, canBoard, enteringPath, mergeIn, pathOf, ringPosition, walkAt } from './walkway.js'
+import { BAY_COUNT, BOARDING_SPEED, FEEDER_SPEED, LEGACY_RING_SIZE, RING_SIZE, RING_SPEED, ROUTE_VERSION, SCENE_FRAME, boardingPath, canBoard, enteringPath, mergeIn, pathOf, ringPosition, walkAt } from './walkway.js'
 
 export const START_PLACES = 3
 export const PLACE_PRICES = [80, 140, 220, 320]
@@ -7,10 +7,12 @@ export const LEVEL_COINS = 40
 const bit = id => 1n << BigInt(id)
 const openLimit = value => Math.max(START_PLACES, Math.min(BAY_COUNT, value))
 const noRider = -1
+const ringCapacity = level => level.ringSize ?? (level.layout ? LEGACY_RING_SIZE : RING_SIZE)
 
 export function createTraffic(level, places = START_PLACES, legacy) {
   const boarded = legacy?.cursor ?? 0
-  const ring = Array.from({ length: RING_SIZE }, (_, i) => i + boarded < level.queue.length ? i + boarded : noRider)
+  const size = ringCapacity(level)
+  const ring = Array.from({ length: size }, (_, i) => i + boarded < level.queue.length ? i + boarded : noRider)
   const parked = Array(BAY_COUNT).fill(null)
   // Keep any vehicles already parked when an older round is resumed.
   const prior = legacy?.parked.filter(Boolean) ?? []
@@ -18,7 +20,7 @@ export function createTraffic(level, places = START_PLACES, legacy) {
   return {
     mask: legacy?.mask ?? (1n << BigInt(level.count)) - 1n,
     boarded, places: openLimit(Math.max(places, prior.length)), parked, ring, clock: 0,
-    next: [boarded + RING_SIZE, boarded + RING_SIZE + 1],
+    next: [boarded + size, boarded + size + 1],
     boarding: [], entering: [], result: 'playing', routeVersion: ROUTE_VERSION,
   }
 }
@@ -100,7 +102,7 @@ export function tickTraffic(level, state, elapsed) {
     for (let seat = 0; seat < state.ring.length; seat++) {
       const id = state.ring[seat]
       if (id !== noRider && ready) {
-        ringPosition(seat, state.clock, point)
+        ringPosition(seat, state.clock, point, state.ring.length)
         if (!canBoard(point)) continue
         const color = level.queue[id]
         const slot = state.parked.findIndex(bay => available(bay) && colorOf(level, bay) === color)
@@ -112,7 +114,7 @@ export function tickTraffic(level, state, elapsed) {
       } else if (id === noRider && feed && !merging.has(seat)) {
         const side = nextSide(level, state, seat)
         if (side < 0) continue
-        const wait = mergeIn(seat, state.clock, side)
+        const wait = mergeIn(seat, state.clock, side, state.ring.length)
         if (wait > 5) continue
         const path = enteringPath(side, state.next[side], seat)
         const duration = path.distance / FEEDER_SPEED
@@ -210,7 +212,8 @@ export function serializeTraffic(state) {
 }
 
 export function loadTraffic(level, saved, places) {
-  if (!saved || !/^\d+$/.test(saved.mask) || !Array.isArray(saved.ring) || saved.ring.length !== RING_SIZE ||
+  const size = ringCapacity(level)
+  if (!saved || !/^\d+$/.test(saved.mask) || !Array.isArray(saved.ring) || saved.ring.length !== size ||
       !Array.isArray(saved.parked) || ![BAY_COUNT, BAY_COUNT - 1].includes(saved.parked.length) || !Array.isArray(saved.next) ||
       saved.next.length !== 2 || !Array.isArray(saved.boarding) || !Array.isArray(saved.entering) ||
       !Number.isFinite(saved.clock) || saved.clock < 0 ||
@@ -220,19 +223,20 @@ export function loadTraffic(level, saved, places) {
     Array.isArray(walk.path?.points) && walk.path.points.length >= 2 && walk.path.points.length <= 24 &&
     walk.path.points.every(point => Number.isFinite(point?.x) && Number.isFinite(point?.z))
   if (!saved.ring.every(id => id === noRider || validRider(id)) ||
-      !saved.next.every(id => Number.isInteger(id) && id >= 0 && id <= level.queue.length + RING_SIZE + 2) ||
+      !saved.next.every(id => Number.isInteger(id) && id >= 0 && id <= level.queue.length + size + 2) ||
       !saved.parked.every(bay => bay == null || (level.buses[bay.id] && Number.isInteger(bay.left) &&
         bay.left > 0 && bay.left <= level.buses[bay.id].seats && Number.isInteger(bay.reserved) &&
         bay.reserved >= 0 && bay.reserved <= bay.left)) ||
       !saved.boarding.every(walk => validWalk(walk) && saved.parked[walk.slot]) ||
       !saved.entering.every(walk => validWalk(walk) && Number.isInteger(walk.seat) &&
-        walk.seat >= 0 && walk.seat < RING_SIZE && (walk.side === 0 || walk.side === 1))) return null
+        walk.seat >= 0 && walk.seat < size && (walk.side === 0 || walk.side === 1))) return null
   const mask = BigInt(saved.mask)
   if (mask >= 1n << BigInt(level.count)) return null
   const previousBays = saved.parked.length < BAY_COUNT
-  const previousGeometry = saved.routeVersion !== 2 && saved.routeVersion !== ROUTE_VERSION
+  const previousGeometry = saved.routeVersion !== ROUTE_VERSION
   const state = copyTraffic({ ...saved, mask, routeVersion: ROUTE_VERSION })
-  if (saved.routeVersion !== ROUTE_VERSION) state.clock *= (previousGeometry ? .525 : .65) / RING_SPEED
+  const pastRingSpeed = saved.routeVersion === 3 ? .86 : saved.routeVersion === 2 ? .65 : .525
+  if (previousGeometry) state.clock *= pastRingSpeed / RING_SPEED * SCENE_FRAME.plazaScale
   if (previousBays) state.parked.push(null)
   const parkedIds = new Set()
   for (let slot = 0; slot < state.parked.length; slot++) {
@@ -245,17 +249,16 @@ export function loadTraffic(level, saved, places) {
   if (remaining(level, state).reduce((sum, bus) => sum + bus.seats, 0) +
       state.parked.reduce((sum, bay) => sum + (bay?.left || 0), 0) !== level.queue.length - state.boarded) return null
   const repair = walk => ({ ...walk, path: pathOf(walk.path.points) })
-  const retime = (walk, oldSpeed, newSpeed) => ({ ...walk, start: state.clock - (saved.clock - walk.start) * oldSpeed / newSpeed })
   state.boarding = state.boarding.map(repair).map(walk => {
-    const speed = previousGeometry ? .525 : saved.routeVersion === 2 ? 1.10 : BOARDING_SPEED
-    if (!previousGeometry && !previousBays) return speed === BOARDING_SPEED ? walk : retime(walk, speed, BOARDING_SPEED)
+    if (!previousGeometry && !previousBays) return walk
+    const speed = !previousGeometry ? BOARDING_SPEED : saved.routeVersion === 3 ? 1.85 : saved.routeVersion === 2 ? 1.10 : .525
     const current = walkAt(walk.path, (saved.clock - walk.start) * speed)
     return { ...walk, start: state.clock, path: boardingPath(current, walk.slot) }
   })
   if (previousGeometry || previousBays) {
     for (const walk of state.entering) state.ring[walk.seat] = walk.id
     state.entering = []
-  } else state.entering = state.entering.map(repair).map(walk => saved.routeVersion === 2 ? retime(walk, 1.00, FEEDER_SPEED) : walk)
+  } else state.entering = state.entering.map(repair)
   const used = state.parked.findLastIndex(Boolean) + 1
   state.places = openLimit(Math.max(places, used))
   for (const bay of state.parked) if (bay) bay.arriving = false

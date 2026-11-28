@@ -10,7 +10,9 @@ const float = (value, width) => ((value % width) + width) % width
 const quadratic = (a, b, c, t) => a * (1 - t) ** 2 + 2 * b * (1 - t) * t + c * t ** 2
 
 export class PlazaEffects {
-  constructor(host) {
+  constructor(host, district) {
+    this.particle = district.particle
+    this.glint = ['sterneninsel', 'vulkanhafen', 'kristallgrotte', 'polarlichtstation'].includes(district.art)
     this.canvas = document.createElement('canvas')
     this.canvas.className = 'plaza-effects'
     this.canvas.setAttribute('aria-hidden', 'true')
@@ -100,8 +102,15 @@ export class PlazaEffects {
       const y = (startY + t * .21) * h
       const opacity = Math.sin(Math.PI * t) * .78
       ctx.beginPath()
-      ctx.ellipse(x, y, .0034 * w, .00175 * w, time * .89 + i, 0, Math.PI * 2)
-      ctx.fillStyle = 'rgba(255,177,204,' + opacity + ')'
+      if (this.glint) {
+        const r = .0035 * w
+        ctx.moveTo(x, y - r)
+        ctx.lineTo(x + r * .54, y)
+        ctx.lineTo(x, y + r)
+        ctx.lineTo(x - r * .54, y)
+        ctx.closePath()
+      } else ctx.ellipse(x, y, .0034 * w, .00175 * w, time * .89 + i, 0, Math.PI * 2)
+      ctx.fillStyle = this.particle + Math.round(opacity * 255).toString(16).padStart(2, '0')
       ctx.fill()
     }
   }

@@ -1,13 +1,14 @@
-export const RING_SPEED = .86
-export const FEEDER_SPEED = 1.70
-export const BOARDING_SPEED = 1.85
-export const ROUTE_VERSION = 3
-export const SCENE_FRAME = { width: 12.24, height: 20.58, top: 11.40, plazaTop: .59, plazaHeight: 6.665446, cameraY: 24, cameraZ: 17.4, centerZ: 1.47 }
+export const RING_SPEED = 1.02
+export const FEEDER_SPEED = 1.98
+export const BOARDING_SPEED = 2.15
+export const ROUTE_VERSION = 4
+export const SCENE_FRAME = { width: 12.24, height: 20.58, top: 11.40, plazaTop: .59, plazaHeight: 6.665446, plazaScale: .84, cameraY: 24, cameraZ: 17.4, centerZ: 1.47 }
 export const TERMINAL = { z: -7.10 }
-export const RING_ROWS = 28
+export const RING_ROWS = 18
 export const RING_SIZE = RING_ROWS * 4
+export const LEGACY_RING_SIZE = 112
 export const INLET_VISIBLE = 45
-export const CROWD_LIMIT = RING_SIZE + INLET_VISIBLE * 2
+export const CROWD_LIMIT = LEGACY_RING_SIZE + INLET_VISIBLE * 2
 export const BAY_COUNT = 7
 export const BAY_Z = -2.02
 export const BAY_DOOR_Z = -1.64
@@ -19,6 +20,7 @@ const center = { u: .493, v: .531 }
 const tilt = Math.atan2(SCENE_FRAME.cameraZ - SCENE_FRAME.centerZ, SCENE_FRAME.cameraY)
 const ground = .11
 const plateTop = SCENE_FRAME.top - SCENE_FRAME.plazaTop
+const scale = SCENE_FRAME.plazaScale
 
 // Radial limits of the asphalt in the Blumenpark image, clockwise from the lower exit.
 const inner = [.57,.57,.57,.58,.59,.60,.61,.61,.63,.64,.65,.67,.69,.70,.71,.71,
@@ -30,15 +32,15 @@ export const bayX = slot => (slot - (BAY_COUNT - 1) / 2) * 1.47 + .18
 
 function fromPlate(u, v) {
   return {
-    x: (u - .5) * SCENE_FRAME.width,
-    z: SCENE_FRAME.centerZ + (v * SCENE_FRAME.plazaHeight - plateTop + ground * Math.sin(tilt)) / Math.cos(tilt),
+    x: (u - .5) * SCENE_FRAME.width * scale,
+    z: SCENE_FRAME.centerZ + ((1 - scale + v * scale) * SCENE_FRAME.plazaHeight - plateTop + ground * Math.sin(tilt)) / Math.cos(tilt),
   }
 }
 
 export function toPlate({ x, z }) {
   return {
-    u: x / SCENE_FRAME.width + .5,
-    v: (plateTop + (z - SCENE_FRAME.centerZ) * Math.cos(tilt) - ground * Math.sin(tilt)) / SCENE_FRAME.plazaHeight,
+    u: x / (SCENE_FRAME.width * scale) + .5,
+    v: ((plateTop + (z - SCENE_FRAME.centerZ) * Math.cos(tilt) - ground * Math.sin(tilt)) / SCENE_FRAME.plazaHeight - 1 + scale) / scale,
   }
 }
 
@@ -100,22 +102,23 @@ export function ringBoundary(phase, lane) {
 const samples = lane => Array.from({ length: samplesPerLap + 1 }, (_, i) => ringBoundary(i / samplesPerLap, lane))
 const lanes = laneOffsets.map(samples)
 const median = pathOf(samples(.5))
-const ringDistance = (seat, time) => time * RING_SPEED + median.distance * (.037 - (seat >> 2) / RING_ROWS)
+const ringDistance = (seat, time, size) => time * RING_SPEED + median.distance * (.037 - (seat >> 2) * 4 / size)
 
-export function ringPosition(seat, time, out) {
-  const index = indexAt(median, mod(ringDistance(seat, time), median.distance))
+export function ringPosition(seat, time, out, size = RING_SIZE) {
+  const index = indexAt(median, mod(ringDistance(seat, time, size), median.distance))
   return pointAt(lanes[seat % 4], index, out)
 }
 
 const mergeEntrySamples = [137, 51]
 const mergeEndSamples = [145, 59]
 
-export function mergeIn(seat, time, side) {
-  return mod(median.marks[mergeEndSamples[side]] - ringDistance(seat, time), median.distance) / RING_SPEED
+export function mergeIn(seat, time, side, size) {
+  return mod(median.marks[mergeEndSamples[side]] - ringDistance(seat, time, size), median.distance) / RING_SPEED
 }
 
 export function canBoard(point) {
-  return point.z > -5.23 && Math.abs(point.x) < 1.78
+  const { u, v } = toPlate(point)
+  return v > .775 && Math.abs(u - .5) < .145
 }
 
 export function boardingPath(from, slot) {

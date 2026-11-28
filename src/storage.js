@@ -9,7 +9,7 @@ export const AVATARS = [
 ]
 
 const settings = () => ({
-  sounds: true, music: false, symbols: true,
+  sounds: true, music: false, symbols: true, haptics: true,
   reduced: globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false,
 })
 
@@ -56,7 +56,8 @@ export function readData(storage) {
       }
       const run = source.run
       if (!run || !Number.isInteger(run.id) || run.id < 1 || run.id > nextLevel(profile)) return
-      let layout = [1, 2, 3].includes(run.layout) ? run.layout : run.layout == null && run.moves?.length ? 1 : CURRENT_LAYOUT
+      let layout = [1, 2, 3, 4].includes(run.layout) && run.id <= 20 ? run.layout
+        : run.layout == null && run.moves?.length && run.id <= 20 ? 1 : CURRENT_LAYOUT
       const level = getLevel(run.id, layout)
       const places = placesFor(profile)
       const current = loadTraffic(level, run.traffic, places)
