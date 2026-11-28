@@ -1,4 +1,4 @@
-import { LEVELS, getLevel, restore } from './game.js'
+import { CURRENT_LAYOUT, LEVELS, getLevel, restore } from './game.js'
 
 const KEY = 'haltestelle-hui.v1'
 export const AVATARS = [
@@ -41,12 +41,13 @@ export function readData(storage) {
       }
       const run = source.run
       if (!run || !Number.isInteger(run.id) || run.id < 1 || run.id > nextLevel(profile) || !Array.isArray(run.moves)) return
-      const level = getLevel(run.id)
+      const layout = run.layout === 1 || (run.layout == null && run.moves.length) ? 1 : CURRENT_LAYOUT
+      const level = getLevel(run.id, layout)
       const moves = run.moves.slice(0, level.count)
       const history = restore(level, moves)
       if (history.at(-1).result === 'won') return
       profile.run = {
-        id: run.id,
+        id: run.id, layout,
         moves: moves.slice(0, history.length - 1),
         helps: Number.isInteger(run.helps) ? Math.max(0, run.helps) : 0,
       }

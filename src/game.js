@@ -23,7 +23,7 @@ export const DISTRICTS = [
 ]
 
 // Vehicle counts, board dimensions, colours, platforms and largest queue group.
-const plans = [
+const originalPlans = [
   ['Erste Fahrt',      5,  6, 6, 3, 4, 1],
   ['Kleine Runde',     6,  6, 6, 3, 4, 2],
   ['Links und rechts', 7,  6, 6, 3, 4, 2],
@@ -46,9 +46,35 @@ const plans = [
   ['Hui-Parade',      24,  9, 9, 7, 3, 3],
 ]
 
-export const LEVELS = plans.map(([name, count, width, height, colors, slots, batch], index) => ({
-  id: index + 1, name, count, width, height, colors, slots, batch, district: Math.floor(index / 5),
-}))
+export const VEHICLES = {
+  car: { name: 'Kleinwagen', seats: 8, cells: 2, length: 1.62, width: .80, height: .55 },
+  van: { name: 'Kleinbus', seats: 16, cells: 2, length: 1.91, width: .86, height: .65 },
+  bus: { name: 'Stadtbus', seats: 28, cells: 3, length: 2.87, width: .90, height: .72 },
+}
+
+export const CURRENT_LAYOUT = 2
+const expandedPlans = [
+  [11, 7, 8, 3, 5, 1], [16, 8, 9, 4, 5, 2], [20, 9, 9, 4, 5, 2],
+  [21, 9, 9, 4, 5, 2], [22, 9, 9, 5, 4, 2],
+  [23, 9, 9, 5, 4, 2], [24, 9, 10, 5, 4, 3], [25, 9, 10, 5, 4, 3],
+  [26, 9, 10, 5, 4, 3], [27, 9, 10, 5, 4, 3],
+  [28, 9, 10, 6, 4, 3], [29, 10, 10, 6, 4, 3], [30, 10, 10, 6, 4, 3],
+  [31, 10, 10, 6, 4, 3], [32, 10, 11, 6, 4, 3],
+  [33, 10, 11, 7, 4, 3], [34, 10, 11, 7, 4, 3], [35, 10, 12, 7, 4, 3],
+  [36, 10, 12, 7, 4, 3], [38, 10, 12, 7, 4, 3],
+]
+
+function describeLevel([name, count, width, height, colors, slots, batch], index, layout) {
+  return { id: index + 1, name, count, width, height, colors, slots, batch, layout, district: Math.floor(index / 5) }
+}
+
+const originalLevels = originalPlans.map((plan, i) => describeLevel(plan, i, 1))
+export const LEVELS = expandedPlans.map((plan, i) => describeLevel([originalPlans[i][0], ...plan], i, CURRENT_LAYOUT))
+
+function vehicleOrder(level) {
+  const typePattern = ['van', 'car', 'bus', 'van', 'car', 'van', 'bus', 'bus', 'van', 'car']
+  return Array.from({ length: level.count }, (_, index) => typePattern[index % typePattern.length])
+}
 
 function randomWith(seed) {
   return () => {
@@ -98,7 +124,7 @@ function candidateBuses(level) {
   return options
 }
 
-function buildParkingLot(level, random) {
+function buildParkingLot(level, random, types) {
   const options = candidateBuses(level)
   const targetLong = Math.floor(Math.max(0, level.id - 2) / 2)
   for (let attempt = 0; attempt < 90; attempt++) {
@@ -106,14 +132,16 @@ function buildParkingLot(level, random) {
     const occupied = new Set()
     const waitingRoutes = new Set()
     for (let index = level.count - 1; index >= 0; index--) {
-      const long = targetLong > 0 && (index * targetLong % level.count) + targetLong >= level.count
+      const long = types ? VEHICLES[types[index]].cells === 3
+        : targetLong > 0 && (index * targetLong % level.count) + targetLong >= level.count
       let choice
       let high = -Infinity
       for (const candidate of options[long ? 3 : 2]) {
         if (candidate.cells.some(cell => occupied.has(cell)) || candidate.travel.some(cell => occupied.has(cell))) continue
         const blocks = candidate.cells.filter(cell => waitingRoutes.has(cell)).length
         const middle = Math.min(candidate.x, candidate.y, level.width - 1 - candidate.x, level.height - 1 - candidate.y)
-        const score = 4 * random() + blocks * (0.5 + level.id / 16) + middle * 0.15 + candidate.travel.length * 0.10
+        const pressure = types ? .18 + level.id / 15 : .5 + level.id / 16
+        const score = 4 * random() + blocks * pressure + middle * .15 + candidate.travel.length * .10
         if (score > high) {
           high = score
           choice = candidate
@@ -130,30 +158,35 @@ function buildParkingLot(level, random) {
 }
 
 function makePuzzle(level) {
-  const random = randomWith(7313 + level.id * 53271)
-  const layout = level.id === 1
+  const expanded = level.layout === CURRENT_LAYOUT
+  const types = expanded ? vehicleOrder(level) : null
+  const random = randomWith(7313 + level.id * 53271 + (expanded ? 9101 : 0))
+  const layout = !expanded && level.id === 1
     ? [[1, 1, 0], [4, 2, 1], [1, 4, 3], [3, 4, 2], [4, 3, 0]].map(([x, y, dir]) => placement(level, x, y, dir, 2))
-    : buildParkingLot(level, random)
+    : buildParkingLot(level, random, types)
   const buses = []
   const queue = []
   let lastColor = -1
   for (let index = 0; index < level.count;) {
     const groupSize = Math.min(level.count - index, index === 0 && level.id <= 5 ? 1 : level.batch)
     const colors = shuffled(Array.from({ length: level.colors }, (_, i) => i), random)
-    if (level.id === 1) colors[0] = [0, 1, 2, 1, 2][index]
+    if (!expanded && level.id === 1) colors[0] = [0, 1, 2, 1, 2][index]
+    else if (expanded && level.id === 1 && index === 0) colors[0] = 0
     else if (colors[0] === lastColor) colors.push(colors.shift())
-    const batch = layout.slice(index, index + groupSize).map((bus, i) => ({
-      ...bus, id: index + i, color: colors[i], seats: bus.length === 3 ? 6 : 4,
-    }))
+    const batch = layout.slice(index, index + groupSize).map((bus, i) => {
+      const type = types?.[index + i] ?? 'bus'
+      return { ...bus, id: index + i, color: colors[i], type, seats: expanded ? VEHICLES[type].seats : bus.length === 3 ? 6 : 4 }
+    })
     buses.push(...batch)
     const gate = batch.at(-1)
     const others = shuffled(batch.slice(0, -1), random)
     const enqueue = (bus, count) => queue.push(...Array(count).fill(bus.color))
     if (others.length && level.id >= 7) {
-      enqueue(gate, 2)
-      for (const bus of others) enqueue(bus, 2)
-      enqueue(gate, gate.seats - 2)
-      for (const bus of others) enqueue(bus, bus.seats - 2)
+      const split = bus => expanded ? Math.floor(bus.seats / 2) : 2
+      enqueue(gate, split(gate))
+      for (const bus of others) enqueue(bus, split(bus))
+      enqueue(gate, gate.seats - split(gate))
+      for (const bus of others) enqueue(bus, bus.seats - split(bus))
     } else {
       enqueue(gate, gate.seats)
       for (const bus of others) enqueue(bus, bus.seats)
@@ -165,19 +198,23 @@ function makePuzzle(level) {
 }
 
 const puzzles = new Map()
-export function getLevel(id) {
-  const metadata = LEVELS[id - 1]
+export function getLevel(id, layout = CURRENT_LAYOUT) {
+  const metadata = (layout === 1 ? originalLevels : LEVELS)[id - 1]
   if (!metadata) throw new RangeError('Unbekanntes Level')
-  if (!puzzles.has(id)) puzzles.set(id, makePuzzle(metadata))
-  return puzzles.get(id)
+  const key = metadata.layout + ':' + id
+  if (!puzzles.has(key)) puzzles.set(key, makePuzzle(metadata))
+  return puzzles.get(key)
 }
 
+const vehicleBit = id => 1n << BigInt(id)
+export const onBoard = (state, id) => (state.mask & vehicleBit(id)) !== 0n
+
 export function initialState(level) {
-  return { mask: (1 << level.count) - 1, cursor: 0, parked: Array(level.slots).fill(null), result: 'playing' }
+  return { mask: (1n << BigInt(level.count)) - 1n, cursor: 0, parked: Array(level.slots).fill(null), result: 'playing' }
 }
 
 export function remaining(level, state) {
-  return level.buses.filter(bus => state.mask & (1 << bus.id))
+  return level.buses.filter(bus => onBoard(state, bus.id))
 }
 
 export function blockers(level, state, bus) {
@@ -186,7 +223,7 @@ export function blockers(level, state, bus) {
 
 export function move(level, state, id) {
   const bus = level.buses[id]
-  if (!bus || state.result !== 'playing' || !(state.mask & (1 << id))) return { reason: 'unavailable' }
+  if (!bus || state.result !== 'playing' || !onBoard(state, id)) return { reason: 'unavailable' }
   const blocked = blockers(level, state, bus)
   if (blocked.length) return { reason: 'blocked', blocked: blocked.map(other => other.id) }
 
@@ -205,9 +242,9 @@ export function move(level, state, id) {
     if (riding.left === 0) parked[lane] = null
     cursor++
   }
-  const mask = state.mask & ~(1 << id)
+  const mask = state.mask & ~vehicleBit(id)
   const result = cursor === level.queue.length ? 'won'
-    : (parked.every(Boolean) || mask === 0) ? 'lost' : 'playing'
+    : (parked.every(Boolean) || mask === 0n) ? 'lost' : 'playing'
   return { state: { mask, cursor, parked, result }, slot, boarded }
 }
 

@@ -2,7 +2,8 @@ import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { COLORS, DIRECTIONS, DISTRICTS } from './game.js'
+import { COLORS, DIRECTIONS, DISTRICTS, onBoard, VEHICLES } from './game.js'
+import { Crowd, inletCurve, TERMINAL } from './crowd.js'
 
 const loader = new GLTFLoader()
 const root = import.meta.env.BASE_URL
@@ -42,24 +43,37 @@ function cylinder(parent, width, height, ink, x, y, z, top = width) {
     () => new T.CylinderGeometry(top, width, height, 14)), ink, x, y, z)
 }
 
-const shadowInk = new T.MeshBasicMaterial({ color: '#25263d', opacity: .14, transparent: true, depthWrite: false })
+let shadowInk
 function shadow(parent, x, z, width, depth, height = .018) {
-  const mesh = add(parent, geometry('shadow', () => new T.CircleGeometry(1, 24)), shadowInk, x, height, z)
+  if (!shadowInk) {
+    const image = document.createElement('canvas')
+    image.width = image.height = 64
+    const context = image.getContext('2d')
+    const gradient = context.createRadialGradient(32, 32, 5, 32, 32, 32)
+    gradient.addColorStop(0, 'rgba(21,28,43,.44)')
+    gradient.addColorStop(.62, 'rgba(29,34,52,.28)')
+    gradient.addColorStop(1, 'rgba(35,44,60,0)')
+    context.fillStyle = gradient
+    context.fillRect(0, 0, 64, 64)
+    shadowInk = new T.MeshBasicMaterial({
+      map: new T.CanvasTexture(image), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1,
+    })
+  }
+  const mesh = add(parent, geometry('shadow-plane', () => new T.PlaneGeometry(2, 2)), shadowInk, x, height, z)
   mesh.rotation.x = -Math.PI / 2
   mesh.scale.set(width, depth, 1)
   return mesh
 }
 
-function collectMeshes(scene) {
-  const grouped = new Map()
-  scene.updateMatrixWorld(true)
-  scene.traverse(object => {
-    if (!object.isMesh) return
-    const key = object.name.startsWith('Bus_passenger') ? 'Roof' : object.material.name
-    const buffer = (object.geometry.index ? object.geometry.toNonIndexed() : object.geometry.clone()).applyMatrix4(object.matrixWorld)
-    if (!grouped.has(key)) grouped.set(key, [])
-    grouped.get(key).push(buffer)
-  })
+function transformedBuffer(mesh) {
+  const buffer = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone()
+  for (const name of Object.keys(buffer.attributes)) {
+    if (!['position', 'normal', 'uv'].includes(name)) buffer.deleteAttribute(name)
+  }
+  return buffer.applyMatrix4(mesh.matrixWorld)
+}
+
+function packMeshes(grouped) {
   return [...grouped].map(([key, buffers]) => {
     const merged = mergeGeometries(buffers)
     buffers.forEach(buffer => buffer.dispose())
@@ -67,11 +81,50 @@ function collectMeshes(scene) {
   })
 }
 
+function makeVehicle(scene, kind) {
+  const bounds = new T.Box3().setFromObject(scene)
+  const grouped = new Map()
+  const center = bounds.getCenter(new T.Vector3())
+  scene.updateMatrixWorld(true)
+  scene.traverse(object => {
+    if (!object.isMesh) return
+    const name = object.material.name.toLowerCase()
+    if (name.includes('seats')) return
+    const key = name.includes('paint') || name.includes('terracotta') || name.includes('kit blue') ? 'body'
+      : name.includes('accent') ? 'accent'
+      : /glass|glazing/.test(name) ? 'glass'
+      : /tyre|kit black|trim|kit dark/.test(name) ? 'dark'
+      : /rim|metal/.test(name) ? 'metal'
+      : /kit red/.test(name) ? 'rear' : 'lamps'
+    const buffer = transformedBuffer(object).translate(-center.x, -bounds.min.y, -center.z)
+    if (!grouped.has(key)) grouped.set(key, [])
+    grouped.get(key).push(buffer)
+  })
+  return { meshes: packMeshes(grouped), size: bounds.getSize(new T.Vector3()), heading: kind === 'car' ? -Math.PI / 2 : Math.PI / 2 }
+}
+
+function makePassenger(scene) {
+  scene.updateMatrixWorld(true)
+  const outfit = []
+  const person = []
+  let map
+  scene.traverse(object => {
+    if (!object.isMesh) return
+    const body = /torso|arm/i.test(object.name) || /torso|arm/i.test(object.parent?.name || '')
+    ;(body ? outfit : person).push(transformedBuffer(object))
+    map ??= object.material.map
+  })
+  const grouped = new Map([['outfit', outfit], ['person', person]])
+  return { ...Object.fromEntries(packMeshes(grouped)), map }
+}
+
 export function loadModels() {
-  modelsPromise ??= Promise.all(['city-bus', 'passenger-a', 'passenger-b'].map(name => loader.loadAsync(root + 'models/' + name + '.glb')))
-    .then(([vehicle, ...passengers]) => ({
-      bus: collectMeshes(vehicle.scene),
+  const names = ['city-bus', 'city-car', 'minibus', 'passenger-a', 'passenger-b']
+  modelsPromise ??= Promise.all(names.map(name => loader.loadAsync(root + 'models/' + name + '.glb')))
+    .then(([bus, car, van, ...passengers]) => ({
+      vehicles: { bus: makeVehicle(bus.scene, 'bus'), car: makeVehicle(car.scene, 'car'), van: makeVehicle(van.scene, 'van') },
       passengers: passengers.map(item => item.scene),
+      crowd: passengers.map(item => makePassenger(item.scene)),
     }))
     .catch(error => {
       modelsPromise = undefined
@@ -80,11 +133,7 @@ export function loadModels() {
   return modelsPromise
 }
 
-const busInks = {
-  Kitdark: '#39364d', Kitglass: '#294360', Kitwhite: '#fff3c4',
-  Kitblack: '#393246', Kitred: '#ff6b83', Kitmetal: '#a2a5bf',
-}
-
+const busInks = { dark: '#24293f', glass: '#1e4260', lamps: '#fff4ba', rear: '#e43f60', metal: '#aaaec4' }
 function arrowShape() {
   const shape = new T.Shape()
   shape.moveTo(-.10, -.38)
@@ -100,38 +149,38 @@ function arrowShape() {
   return shapeGeometry
 }
 
-function vehicle(models, color, length, width, direction = 0, hasArrow = true, showSymbols = true) {
+function vehicle(models, color, length, width, direction = 0, hasArrow = true, showSymbols = true, type = 'bus', height = width * .92) {
   const shell = new T.Group()
   const body = new T.Group()
   const palette = COLORS[color]
-  const scaleY = width * .36
-  body.rotation.y = Math.PI / 2
-  body.scale.set(length / 7.89, scaleY, width / 2.62)
-  for (const [key, shape] of models.bus) {
-    const clean = key.replace(/[ ._-]/g, '')
-    const ink = clean === 'Roof' ? palette.hex : clean === 'Kitterracotta'
-      ? palette.hex : busInks[clean] || '#4c4660'
+  const model = models.vehicles[type]
+  body.rotation.y = model.heading
+  body.scale.set(length / model.size.x, height / model.size.y, width / model.size.z)
+  for (const [key, shape] of model.meshes) {
+    const ink = key === 'body' ? palette.hex : key === 'accent' ? palette.dark : busInks[key]
     add(body, shape, ink)
   }
-  shadow(shell, .07, .06, width * .60, length * .54)
+  shadow(shell, .10, .12, width * .81, length * .68)
   shell.add(body)
-  const y = 2.96 * scaleY
+  const y = height + .018
   if (hasArrow) {
-    const sign = add(shell, geometry('roof-arrow', arrowShape), '#fff6e7', 0, y + .002, .06)
-    sign.scale.setScalar(Math.min(width * .98, 1.12))
+    const roofZ = type === 'van' ? length * .095 : -.03
+    box(shell, width * .68, .027, Math.min(length * .55, width * .99), palette.dark, 0, y, roofZ, .065)
+    const arrow = add(shell, geometry('roof-arrow', arrowShape), '#fff8e7', 0, y + .019, roofZ)
+    arrow.scale.setScalar(width * .95)
     if (showSymbols) {
       const badge = new T.Mesh(geometry('color-badge', () => {
         const plane = new T.PlaneGeometry(1, 1)
         plane.rotateX(-Math.PI / 2)
         return plane
       }), symbolMaterial(color))
-      badge.position.set(0, y + .004, length * .31)
-      badge.scale.setScalar(width * .43)
+      badge.position.set(0, y + .015, roofZ + width * .62)
+      badge.scale.setScalar(width * .39)
       shell.add(badge)
     }
-  } else {
-    box(shell, width * .52, .045, length * .29, palette.light, 0, y + .016, length * .16)
-    for (let j = 0; j < 3; j++) box(shell, width * .37, .009, .025, palette.dark, 0, y + .043, length * .16 + (j - 1) * .09)
+  } else if (type === 'bus') {
+    box(shell, width * .52, .053, length * .29, palette.light, 0, y, length * .14)
+    for (let j = 0; j < 3; j++) box(shell, width * .37, .012, .027, palette.dark, 0, y + .03, length * .14 + (j - 1) * .09)
   }
   shell.rotation.y = DIRECTIONS[direction].rotation
   return shell
@@ -291,12 +340,12 @@ function heroScenery(scene, models) {
 
   const buses = [
     [1, 2.81, 1.20, 3, -1.05, 2.23],
-    [0, 2.04, 1.06, 2, 3.38, -.58],
+    [0, 2.04, 1.06, 2, 3.38, -.58, 'car'],
     [2, 2.45, 1.14, 1, -.51, -2.74],
-    [4, 1.92, .94, 0, -3.26, -.10],
+    [4, 1.92, .94, 0, -3.26, -.10, 'van'],
   ]
-  for (const [color, length, width, direction, x, z] of buses) {
-    const bus = vehicle(models, color, length, width, direction, false)
+  for (const [color, length, width, direction, x, z, type = 'bus'] of buses) {
+    const bus = vehicle(models, color, length, width, direction, false, false, type, width * (type === 'car' ? .60 : 1.0))
     bus.position.set(x, .11, z)
     scene.add(bus)
   }
@@ -311,8 +360,8 @@ function heroScenery(scene, models) {
 
 function sceneFor(level) {
   const scene = new T.Scene()
-  scene.add(new T.HemisphereLight('#fff9ed', '#7777ac', 2.10))
-  const sunshine = new T.DirectionalLight('#fff1df', 2.32)
+  scene.add(new T.HemisphereLight('#fff9ed', '#7c80a5', level ? 1.80 : 2.0))
+  const sunshine = new T.DirectionalLight('#fff1df', level ? 1.85 : 2.21)
   sunshine.position.set(-5, 12, 7)
   scene.add(sunshine)
   if (level) {
@@ -323,14 +372,8 @@ function sceneFor(level) {
   return scene
 }
 
-function districtDetails(scene, district) {
-  if (district === 0) {
-    flowers(scene, 4.61, -7.12, 5, .02)
-    return
-  }
+function districtDetails(scene, district, x, z) {
   if (district === 1) {
-    const x = 4.21
-    const z = -6.72
     cylinder(scene, .045, 1.15, '#ac6f61', x, .60, z)
     cylinder(scene, .54, .18, '#ff9a79', x, 1.16, z, .26)
     cylinder(scene, .37, .15, '#ffdb9e', x, 1.30, z, .08)
@@ -338,9 +381,9 @@ function districtDetails(scene, district) {
     return
   }
   if (district === 2) {
-    for (const [x, z, height, color] of [[4.34, -6.78, 1.27, '#bba9f6'], [4.65, -6.94, 1.58, '#f9b6cf'], [4.94, -6.68, 1.35, '#82d5dd']]) {
-      cylinder(scene, .015, height, '#7470a2', x, height / 2, z)
-      ball(scene, .23, color, x, height, z, 1.27)
+    for (const [offset, height, color] of [[-.32, 1.27, '#bba9f6'], [0, 1.58, '#f9b6cf'], [.32, 1.35, '#82d5dd']]) {
+      cylinder(scene, .015, height, '#7470a2', x + offset, height / 2, z)
+      ball(scene, .23, color, x + offset, height, z, 1.27)
     }
     return
   }
@@ -357,55 +400,233 @@ function districtDetails(scene, district) {
   const star = geometry('station-star', () => new T.ExtrudeGeometry(shape, {
     depth: .14, bevelEnabled: true, bevelThickness: .026, bevelSize: .035, bevelSegments: 2,
   }))
-  cylinder(scene, .18, .54, '#7f73b1', 4.42, .33, -6.67)
-  add(scene, star, '#ffd47c', 4.42, .97, -6.67)
+  cylinder(scene, .18, .54, '#7f73b1', x, .33, z)
+  add(scene, star, '#ffd47c', x, .97, z)
 }
 
-function gameScenery(scene, level, cell, tileZ) {
-  const theme = DISTRICTS[level.district]
-  box(scene, 11.90, .26, 14.60, '#86baa8', 0, -.27, -.65, .34)
-  box(scene, 11.86, .24, 14.55, theme.turf, 0, -.14, -.67, .33)
-  box(scene, 10.30, .075, 3.46, '#f4e2c2', 0, -.01, -6.04, .30)
-  box(scene, 7.09, .065, 1.83, '#e1cda9', 0, .021, -6.00, .22)
-  box(scene, 6.94, .017, 1.67, '#fcf2dd', 0, .061, -6.00, .16)
-  for (let i = -5; i <= 5; i++) box(scene, .035, .015, 1.39, '#e7d9c3', i * .54, .074, -6.0, .005)
-  box(scene, 9.58, .095, 1.47, '#ecdbce', 0, .018, -3.55, .21)
-  box(scene, 9.27, .068, 1.28, '#737597', 0, .063, -3.55, .18)
-  const slotStep = level.slots === 4 ? 1.93 : 2.30
-  for (let i = 0; i < level.slots; i++) {
-    const x = (i - (level.slots - 1) / 2) * slotStep
-    box(scene, 1.55, .022, .94, '#b0b0c6', x, .105, -3.55, .11)
-    box(scene, 1.46, .021, .85, '#888aa9', x, .113, -3.55, .10)
+function surface(name, color, repeatX, repeatZ, tiles = false) {
+  const key = 'surface:' + name
+  if (materials.has(key)) return materials.get(key)
+  const image = document.createElement('canvas')
+  image.width = image.height = 128
+  const ctx = image.getContext('2d')
+  ctx.fillStyle = color
+  ctx.fillRect(0, 0, 128, 128)
+  let seed = 8401
+  const noise = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296)
+  if (tiles) {
+    for (let row = 0; row < 4; row++) {
+      for (let column = -1; column < 4; column++) {
+        const x = column * 42 + (row % 2) * 21
+        const y = row * 32
+        ctx.fillStyle = noise() > .43 ? '#ffffff36' : '#77615918'
+        ctx.fillRect(x + 2, y + 2, 39, 29)
+        ctx.fillStyle = '#ffffff51'
+        ctx.fillRect(x + 2, y + 2, 38, 1)
+        ctx.fillStyle = '#465f601c'
+        ctx.fillRect(x, y + 31, 42, 1)
+      }
+    }
   }
+  for (let i = 0; i < 3900; i++) {
+    const x = noise() * 128
+    const y = noise() * 128
+    ctx.fillStyle = noise() > .57 ? '#f8f1da26' : '#19364418'
+    ctx.fillRect(x, y, .65, .95)
+  }
+  const texture = new T.CanvasTexture(image)
+  texture.colorSpace = T.SRGBColorSpace
+  texture.wrapS = texture.wrapT = T.RepeatWrapping
+  texture.repeat.set(repeatX, repeatZ)
+  texture.anisotropy = 4
+  const material = new T.MeshStandardMaterial({ map: texture, roughness: .95 })
+  materials.set(key, material)
+  return material
+}
 
-  box(scene, 10.28, .073, 9.48, '#f3e3d5', 0, .017, 1.92, .31)
-  box(scene, 10.02, .070, 9.23, theme.road, 0, .044, 1.92, .26)
-  for (let row = 0; row < level.height; row++) {
-    for (let column = 0; column < level.width; column++) {
-      const x = (column - (level.width - 1) / 2) * cell
-      const z = tileZ + (row - (level.height - 1) / 2) * cell
-      box(scene, cell * .954, .014, cell * .954, (row + column) % 2 ? '#999ab3' : '#a0a2b9', x, .082, z, .035)
+function floor(parent, width, depth, z, y, material) {
+  const mesh = add(parent, geometry('floor:' + width + '/' + depth, () => {
+    const plane = new T.PlaneGeometry(width, depth)
+    plane.rotateX(-Math.PI / 2)
+    return plane
+  }), material, 0, y, z)
+  return mesh
+}
+
+function ring(parent, inner, outer, ink, height) {
+  const key = ['terminal-ring', inner, outer].join('/')
+  const shape = geometry(key, () => {
+    const vertices = []
+    const indices = []
+    for (let i = 0; i <= 80; i++) {
+      const angle = i * Math.PI * 2 / 80
+      for (const thickness of [inner, outer]) {
+        vertices.push(Math.sin(angle) * (TERMINAL.xRadius + thickness), 0,
+          TERMINAL.z + Math.cos(angle) * (TERMINAL.zRadius + thickness))
+      }
+      if (i < 80) {
+        const n = i * 2
+        indices.push(n, n + 1, n + 2, n + 1, n + 3, n + 2)
+      }
+    }
+    const mesh = new T.BufferGeometry()
+    mesh.setAttribute('position', new T.Float32BufferAttribute(vertices, 3))
+    mesh.setAttribute('uv', new T.Float32BufferAttribute(vertices.flatMap((v, i) => i % 3 === 0 ? [v / 12 + .5, vertices[i + 2] / 12 + .5] : []), 2))
+    mesh.setIndex(indices)
+    mesh.computeVertexNormals()
+    return mesh
+  })
+  add(parent, shape, ink, 0, height, 0)
+}
+
+function path(parent, side, width, ink, height) {
+  const key = ['inlet-surface', side, width].join('/')
+  const shape = geometry(key, () => {
+    const curve = inletCurve(side)
+    const vertices = []
+    const indices = []
+    for (let i = 0; i <= 40; i++) {
+      const center = curve.getPointAt(i / 40)
+      const tangent = curve.getTangentAt(i / 40)
+      for (const offset of [-width / 2, width / 2]) {
+        vertices.push(center.x + tangent.z * offset, 0, center.z - tangent.x * offset)
+      }
+      if (i < 40) {
+        const n = i * 2
+        indices.push(n, n + 2, n + 1, n + 1, n + 2, n + 3)
+      }
+    }
+    const mesh = new T.BufferGeometry()
+    mesh.setAttribute('position', new T.Float32BufferAttribute(vertices, 3))
+    mesh.setAttribute('uv', new T.Float32BufferAttribute(vertices.flatMap((v, i) => i % 3 === 0 ? [v / 12 + .5, vertices[i + 2] / 12 + .5] : []), 2))
+    mesh.setIndex(indices)
+    mesh.computeVertexNormals()
+    return mesh
+  })
+  add(parent, shape, ink, 0, height, 0)
+}
+
+function plantedIsland(parent, district) {
+  const { z } = TERMINAL
+  const theme = DISTRICTS[district]
+  const lawn = ball(parent, 1, theme.turf, 0, .015, z, .11)
+  lawn.scale.set(2.67, .15, 1.86)
+  const plant = district === 3 ? '#9371c7' : '#398f67'
+  tree(parent, -1.66, z - .59, .68, plant, .13)
+  tree(parent, 1.53, z + .63, .52, plant, .12)
+  tree(parent, 1.80, z - .66, .43, '#61bc87', .11)
+  flowers(parent, -1.48, z + .64, 5, .13)
+  flowers(parent, 1.47, z - .04, 5, .13)
+  flowers(parent, -.66, z - 1.26, 3, .10)
+  bench(parent, -.68, z + .92, .13)
+  const x = .18
+  const span = district === 1 ? .92 : .76
+  cylinder(parent, span + .08, .15, '#f3ddab', x, .17, z)
+  cylinder(parent, span, .12, district === 3 ? '#9575dd' : '#479dcd', x, .24, z)
+  cylinder(parent, span * .76, .02, district === 3 ? '#b9a7f8' : '#86d8ef', x, .31, z)
+  cylinder(parent, .12, .51, '#fff3cd', x, .47, z)
+  cylinder(parent, .31, .09, '#fff3cd', x, .70, z, .39)
+  cylinder(parent, .32, .026, '#9cdcf1', x, .76, z)
+  ball(parent, .084, '#def9ff', x, .86, z)
+  for (const side of [-1, 1]) {
+    ball(parent, .055, '#c9effa', x + side * .41, .57, z + .18)
+    ball(parent, .039, '#d3f2ff', x + side * .52, .40, z + .23)
+  }
+  if (district > 0) districtDetails(parent, district, -3.1, -10.42)
+}
+
+const DOCK_Z = -2.53
+const LOT_Z = 3.96
+
+function platformX(count, index) {
+  return (index - (count - 1) / 2) * (count === 5 ? 2.13 : 2.53)
+}
+
+function gameScenery(group, level) {
+  const terminal = surface('plaza:' + level.district, '#d0c6ae', 3.8, 3.8, true)
+  const asphalt = surface('asphalt:' + level.district, ['#717f97', '#828696', '#727a9a', '#777496'][level.district], 4.4, 4.1)
+  floor(group, 14, 23, -1, -.08, '#70a890')
+  floor(group, 12.95, 9.55, -7.66, .012, terminal)
+  box(group, 12.75, .18, 1.84, '#f1dcb4', 0, -.012, DOCK_Z, .14)
+  box(group, 12.74, .16, 1.57, '#485970', 0, .025, DOCK_Z, .14)
+
+  for (const side of [-1, 1]) {
+    path(group, side, 1.48, '#f9dfad', .044)
+    path(group, side, 1.28, '#5f7980', .059)
+    for (const t of [.22, .50, .79]) {
+      const point = inletCurve(side).getPointAt(t)
+      cylinder(group, .048, .04, '#ffe4a3', point.x + side * .60, .093, point.z)
+    }
+  }
+  ring(group, -.78, .79, '#fff0cd', .050)
+  ring(group, -.65, .66, '#6c898b', .066)
+  ring(group, -.54, .55, '#6d858d', .071)
+  plantedIsland(group, level.district)
+
+  box(group, 2.30, .105, 1.36, '#f9e6c6', 0, .045, TERMINAL.gate + .20, .14)
+  box(group, 1.91, .026, 1.24, '#e3b973', 0, .107, TERMINAL.gate + .19, .13)
+  for (const side of [-1, 1]) {
+    for (const z of [-4.35, -3.94, -3.63]) cylinder(group, .045, .39, '#fff4d7', side * 1.01, .29, z)
+    box(group, .06, .07, .89, '#f7ebcc', side * 1.01, .47, -3.99, .03)
+    lamppost(group, side * 4.78, -4.06, .045, side > 0)
+    tree(group, side * 5.72, -5.61, .53, '#45a974', .029)
+    flowers(group, side * 4.22, -4.91, 5, .06)
+    flowers(group, side * 3.48, -10.68, 4, .055)
+    cone(group, side * 5.71, -1.61, .06)
+  }
+  shelter(group, -3.03, -3.83, .61, .035)
+  bench(group, 3.18, -3.92, .04)
+  stationMarker(group, 2.38, -3.62, .81, .035)
+  lamppost(group, .04, -10.98, .02)
+  tree(group, .81, -10.55, .54, '#5dcc8a', .02)
+  tree(group, -.84, -10.52, .69, '#399471', .02)
+
+  for (let i = 0; i < level.slots; i++) {
+    const x = platformX(level.slots, i)
+    const width = level.slots === 5 ? 1.82 : 2.20
+    box(group, width, .047, 1.20, '#d4d1bd', x, .126, DOCK_Z, .14)
+    box(group, width - .105, .034, 1.08, '#627086', x, .153, DOCK_Z, .12)
+    for (const side of [-1, 1]) {
+      box(group, .123, .048, .29, '#eecb81', x + side * (width / 2 - .12), .180, DOCK_Z + .37, .02)
     }
   }
 
-  tree(scene, -5.21, -7.18, .66, '#54b485')
-  tree(scene, 5.21, -7.12, .69, '#57b28b')
-  tree(scene, -5.48, 5.45, .49, '#62bc8b')
-  tree(scene, 5.46, 5.42, .53, '#58ba90')
-  tree(scene, 5.55, -.87, .45, '#66bd8e')
-  tree(scene, -5.47, .92, .40, '#65bb91')
-  shelter(scene, -4.25, -6.09, .71, .05)
-  stationMarker(scene, 3.99, -5.42, 1.07, .05)
-  if (level.district === 0) bench(scene, 4.35, -6.62, .05)
-  districtDetails(scene, level.district)
-  lamppost(scene, -5.24, -3.43, .01)
-  lamppost(scene, 5.24, -3.43, .01, true)
-  flowers(scene, -5.30, 3.33, 4)
-  flowers(scene, 5.42, 2.81, 4)
-  flowers(scene, -4.88, -5.05, 3, .032)
-  flowers(scene, 4.78, -4.96, 4, .032)
-  cone(scene, -4.78, 5.96, .079)
-  cone(scene, 4.77, 5.96, .079)
+  box(group, 12.67, .10, 12.42, '#b8cad0', 0, -.02, LOT_Z, .14)
+  floor(group, 12.33, 12.18, LOT_Z, .042, asphalt)
+  for (const side of [-1, 1]) {
+    for (let z = -.78; z < 9.4; z += 1.02) {
+      box(group, .05, .014, .42, '#bacccb', side * 5.56, .050, z, .009)
+    }
+    cone(group, side * 5.65, 8.78, .068)
+    cone(group, side * 5.65, 9.20, .068)
+    cylinder(group, .23, .03, '#586773', side * 5.15, .046, 8.98)
+    for (let i = 0; i < 6; i++) {
+      box(group, .23, .014, .72, '#d0d6c5', side * (4.54 + i * .215), .054, -1.12, .01)
+    }
+  }
+  for (let z = -.10; z < 9.1; z += 3.04) {
+    for (let x = -4.09; x < 4.2; x += 1.36) {
+      box(group, .31, .012, .049, '#a7b5bc', x, .049, z, .007)
+    }
+  }
+  for (let i = -5; i <= 5; i++) box(group, .54, .014, .053, '#bfd0d0', i * .91, .051, 9.69, .006)
+}
+
+function mergeScenery(group) {
+  const parts = new Map()
+  const originals = []
+  group.updateMatrixWorld(true)
+  group.traverse(mesh => {
+    if (!mesh.isMesh || mesh.material.transparent || mesh.userData.disposeMaterial) return
+    if (!parts.has(mesh.material)) parts.set(mesh.material, [])
+    parts.get(mesh.material).push(transformedBuffer(mesh))
+    originals.push(mesh)
+  })
+  for (const mesh of originals) mesh.removeFromParent()
+  for (const [material, shape] of packMeshes(parts)) {
+    const mesh = add(group, shape, material)
+    mesh.userData.baked = true
+  }
 }
 
 export class World {
@@ -418,36 +639,43 @@ export class World {
     this.onFrame = onFrame
     this.scene = sceneFor(level)
     this.renderer = new T.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' })
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.65))
-    this.renderer.toneMapping = T.ACESFilmicToneMapping
-    this.renderer.toneMappingExposure = 1.13
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.8))
+    this.renderer.toneMapping = level ? T.NeutralToneMapping : T.ACESFilmicToneMapping
+    this.renderer.toneMappingExposure = level ? 1.02 : 1.13
     this.renderer.domElement.setAttribute('aria-hidden', 'true')
     this.renderer.domElement.addEventListener('webglcontextlost', event => {
       event.preventDefault()
       this.host.classList.add('graphics-lost')
+      this.contextLost = true
     })
     this.renderer.domElement.addEventListener('webglcontextrestored', () => {
       this.host.classList.remove('graphics-lost')
+      this.contextLost = false
       this.render()
     })
     host.append(this.renderer.domElement)
     this.camera = new T.OrthographicCamera(-1, 1, 1, -1, .1, 90)
-    this.camera.position.set(...(level ? [0, 19, 13.4] : [13, 15.7, 17]))
-    this.camera.lookAt(0, 0, level ? -.64 : 0)
-    this.riders = new T.Group()
+    this.camera.position.set(...(level ? [0, 22, 13.7] : [13, 15.7, 17]))
+    this.camera.lookAt(0, 0, level ? -.97 : 0)
     this.buses = new T.Group()
     this.platforms = new T.Group()
-    this.scene.add(this.riders, this.buses, this.platforms)
+    this.scenery = new T.Group()
+    this.scene.add(this.scenery, this.buses, this.platforms)
     this.busMeshes = new Map()
-    this.cell = level ? Math.min(9.12 / level.width, 8.16 / level.height) : 1
-    this.tileZ = 1.89
+    this.parkedMeshes = new Map()
+    this.clock = 0
     if (level) {
-      gameScenery(this.scene, level, this.cell, this.tileZ)
+      this.cellX = Math.min(10.4 / level.width, 1.37)
+      this.cellZ = Math.min(10.71 / level.height, 1.35)
+      gameScenery(this.scenery, level)
+      mergeScenery(this.scenery)
+      this.crowd = new Crowd(this.scene, level, models.crowd)
       this.updateState(state)
-    } else heroScenery(this.scene, models)
+    } else heroScenery(this.scenery, models)
     this.observer = new ResizeObserver(() => this.resize())
     this.observer.observe(host)
     this.resize()
+    this.refreshLoop()
   }
 
   resize() {
@@ -455,29 +683,68 @@ export class World {
     const height = this.host.clientHeight
     if (!width || !height) return
     const aspect = width / height
-    const view = this.level ? Math.max(12.18 / aspect, 12.42) : Math.max(14.8 / aspect, 10.95)
-    this.camera.left = -view * aspect / 2
-    this.camera.right = view * aspect / 2
-    this.camera.top = view / 2
-    this.camera.bottom = -view / 2
+    const hero = Math.max(14.8 / aspect, 10.95)
+    const viewWidth = this.level ? 12.24 : hero * aspect
+    const viewHeight = this.level ? 18.50 : hero
+    this.camera.left = -viewWidth / 2
+    this.camera.right = viewWidth / 2
+    this.camera.top = viewHeight / 2
+    this.camera.bottom = -viewHeight / 2
     this.camera.updateProjectionMatrix()
     this.camera.updateMatrixWorld()
     this.renderer.setSize(width, height, false)
     this.render()
-  }
-
-  render() {
-    this.renderer.render(this.scene, this.camera)
     this.onFrame?.(this)
   }
 
-  center(bus, y = .11) {
+  render() {
+    if (!this.contextLost) this.renderer.render(this.scene, this.camera)
+  }
+
+  setPaused(paused) {
+    this.paused = paused
+    this.refreshLoop()
+  }
+
+  refreshLoop() {
+    if (!this.crowd || this.reduceMotion || this.paused || this.disposed || this.state.result !== 'playing') {
+      if (this.frame) cancelAnimationFrame(this.frame)
+      this.frame = undefined
+      return
+    }
+    if (this.frame) return
+    let last = performance.now()
+    const tick = time => {
+      const elapsed = time - last
+      if (elapsed >= 32 && !this.animating && !document.hidden) {
+        this.clock += Math.min(.06, elapsed / 1000)
+        this.crowd.advance(this.state.cursor, this.clock)
+        this.render()
+        last = time
+      }
+      this.frame = requestAnimationFrame(tick)
+    }
+    this.frame = requestAnimationFrame(tick)
+  }
+
+  center(bus, y = .077) {
     const step = DIRECTIONS[bus.direction]
     const back = (bus.length - 1) / 2
     return new T.Vector3(
-      (bus.x - step.x * back - (this.level.width - 1) / 2) * this.cell, y,
-      this.tileZ + (bus.y - step.y * back - (this.level.height - 1) / 2) * this.cell,
+      (bus.x - step.x * back - (this.level.width - 1) / 2) * this.cellX, y,
+      LOT_Z + (bus.y - step.y * back - (this.level.height - 1) / 2) * this.cellZ,
     )
+  }
+
+  dimensions(bus) {
+    const type = VEHICLES[bus.type]
+    const across = Boolean(DIRECTIONS[bus.direction].x)
+    const length = this.level.layout === 1 ? bus.length - .16 : type.length
+    return {
+      length: (across ? this.cellX : this.cellZ) * length,
+      width: (across ? this.cellZ : this.cellX) * type.width,
+      height: Math.min(this.cellX, this.cellZ) * type.height,
+    }
   }
 
   project(point) {
@@ -486,29 +753,46 @@ export class World {
   }
 
   busBox(bus) {
-    const step = DIRECTIONS[bus.direction]
-    const p = this.center(bus, .11 + this.cell * .63)
-    const front = this.project(new T.Vector3(p.x + step.x * this.cell * bus.length / 2, p.y, p.z + step.y * this.cell * bus.length / 2))
-    const extent = this.project(new T.Vector3(p.x + (step.x ? 0 : .48 * this.cell), p.y, p.z + (step.y ? 0 : .48 * this.cell)))
-    const center = this.project(p)
+    const direction = DIRECTIONS[bus.direction]
+    const { length, width, height } = this.dimensions(bus)
+    const point = this.center(bus, .077 + height * .73)
+    const front = point.clone()
+    front.x += direction.x * length / 2
+    front.z += direction.y * length / 2
+    const side = point.clone()
+    side.x += direction.y * width / 2
+    side.z += direction.x * width / 2
+    const a = this.project(front)
+    const b = this.project(side)
+    const center = this.project(point)
     return {
       ...center,
-      width: 2 * Math.max(Math.abs(front.x - center.x), Math.abs(extent.x - center.x)),
-      height: 2 * Math.max(Math.abs(front.y - center.y), Math.abs(extent.y - center.y)),
+      width: 2 * Math.max(Math.abs(a.x - center.x), Math.abs(b.x - center.x)),
+      height: 2 * Math.max(Math.abs(a.y - center.y), Math.abs(b.y - center.y)),
     }
   }
 
   slotPoint(index) {
-    return new T.Vector3((index - (this.level.slots - 1) / 2) * (this.level.slots === 4 ? 1.93 : 2.30), .13, -3.55)
+    return new T.Vector3(platformX(this.level.slots, index), .17, DOCK_Z)
+  }
+
+  platformVehicle(bus, slot) {
+    const dims = { car: [1.23, .55, .40], van: [1.44, .60, .55], bus: [1.66, .63, .61] }[bus.type]
+    const parked = vehicle(this.models, bus.color, dims[0], dims[1], slot % 2 === 0 ? 1 : 3,
+      false, this.showSymbols, bus.type, dims[2])
+    parked.position.copy(this.slotPoint(slot))
+    this.platforms.add(parked)
+    return parked
   }
 
   updateState(state) {
     this.state = state
     for (const bus of this.level.buses) {
-      const present = state.mask & (1 << bus.id)
+      const present = onBoard(state, bus.id)
       const object = this.busMeshes.get(bus.id)
       if (present && !object) {
-        const busMesh = vehicle(this.models, bus.color, this.cell * (bus.length - .16), this.cell * .83, bus.direction, true, this.showSymbols)
+        const { length, width, height } = this.dimensions(bus)
+        const busMesh = vehicle(this.models, bus.color, length, width, bus.direction, true, this.showSymbols, bus.type, height)
         busMesh.position.copy(this.center(bus))
         this.busMeshes.set(bus.id, busMesh)
         this.buses.add(busMesh)
@@ -518,74 +802,80 @@ export class World {
       }
     }
 
-    this.riders.clear()
     this.platforms.clear()
-    const shown = this.level.queue.slice(state.cursor, state.cursor + 21)
-    shown.forEach((color, i) => {
-      const item = person(this.models, state.cursor + i, color, i === 0 ? .77 : .64)
-      const line = Math.floor(i / 7)
-      const column = i % 7
-      const x = 2.75 - (line % 2 ? 6 - column : column) * .89
-      item.position.set(x, .095, -5.40 - line * .57)
-      if (i === 0) cylinder(this.riders, .29, .022, '#ffd477', x, .078, item.position.z)
-      this.riders.add(item)
-    })
-    for (const [index, parking] of state.parked.entries()) {
-      if (!parking) continue
-      const bus = this.level.buses[parking.id]
-      const parked = vehicle(this.models, bus.color, 1.36, .64, 1, false)
-      parked.position.copy(this.slotPoint(index))
-      this.platforms.add(parked)
+    this.parkedMeshes.clear()
+    for (const [slot, parker] of state.parked.entries()) {
+      if (parker) this.parkedMeshes.set(parker.id, this.platformVehicle(this.level.buses[parker.id], slot))
     }
+    this.crowd.advance(state.cursor, this.clock)
     this.render()
+    this.refreshLoop()
   }
 
-  slide(bus, transition) {
+  async slide(bus, transition) {
     const object = this.busMeshes.get(bus.id)
-    if (this.reduceMotion || !object) return Promise.resolve()
+    if (this.reduceMotion || !object || this.contextLost) return
+    this.animating = true
     const start = object.position.clone()
     const direction = DIRECTIONS[bus.direction]
     const edge = start.clone()
-    if (direction.x) edge.x = direction.x * 5.49
-    if (direction.y) edge.z = direction.y > 0 ? 6.15 : -2.48
+    if (direction.x) edge.x = direction.x * 5.70
+    if (direction.y) edge.z = direction.y > 0 ? 9.53 : -1.52
     const slot = this.slotPoint(transition.slot)
-    const lane = Math.sign(edge.x || 1) * 5.38
+    const lane = (direction.x || Math.sign(edge.x) || 1) * 5.70
     const points = [start, edge]
     if (direction.y) points.push(new T.Vector3(lane, .13, edge.z))
-    points.push(new T.Vector3(lane, .13, -3.55), slot)
+    points.push(new T.Vector3(lane, .17, DOCK_Z), slot)
     const path = new T.CurvePath()
-    for (let i = 1; i < points.length; i++) path.add(new T.LineCurve3(points[i - 1], points[i]))
-    const shown = this.level.queue.slice(this.state.cursor, this.state.cursor + transition.boarded.length)
-    const boarding = shown.slice(0, 9).map((color, i) => {
-      const rider = person(this.models, i, color, .59)
-      const source = this.riders.children.filter(child => child.isGroup)[i]
-      rider.position.copy(source?.position || new T.Vector3(2.75, .095, -5.40))
-      this.scene.add(rider)
-      const target = this.slotPoint(transition.boarded[i].slot)
-      return { rider, from: rider.position.clone(), target }
-    })
-    boarding.forEach(({ rider }, i) => {
-      const source = this.riders.children.filter(child => child.isGroup)[i]
-      if (source) source.visible = false
-      rider.visible = false
-    })
+    for (let i = 1; i < points.length; i++) {
+      if (points[i].distanceToSquared(points[i - 1]) > .0001) path.add(new T.LineCurve3(points[i - 1], points[i]))
+    }
+    try {
+      await this.animate(420 + Math.min(190, path.getLength() * 9), progress => {
+        object.position.copy(path.getPoint(progress))
+        const tangent = path.getTangent(progress)
+        object.rotation.y = Math.atan2(-tangent.x, -tangent.z)
+        object.scale.setScalar(1 - .26 * Math.max(0, (progress - .48) / .52))
+        this.crowd.advance(this.state.cursor, this.clock)
+      })
+      if (this.disposed) return
+      object.visible = false
+      const parked = this.platformVehicle(bus, transition.slot)
+      this.parkedMeshes.set(bus.id, parked)
+      if (!transition.boarded.length) return
 
-    return this.animate(550, progress => {
-      const driving = Math.min(1, progress / .61)
-      object.position.copy(path.getPoint(driving))
-      const tangent = path.getTangent(driving)
-      object.rotation.y = Math.atan2(-tangent.x, -tangent.z)
-      const compact = 1 - .20 * Math.max(0, (driving - .5) * 2)
-      object.scale.setScalar(compact)
-      for (const [i, item] of boarding.entries()) {
-        const walking = Math.max(0, Math.min(1, (progress - .51 - i * .014) * 2.75))
-        item.rider.visible = walking > 0 && walking < 1
-        item.rider.position.lerpVectors(item.from, item.target, walking)
-        item.rider.position.y += Math.sin(walking * Math.PI * 3) * .11
+      const docks = this.state.parked.map((_, index) => {
+        const point = this.slotPoint(index)
+        point.z -= .16
+        return point
+      })
+      const boarding = {
+        cursor: transition.state.cursor,
+        boarded: transition.boarded,
+        docks,
+        progress: 0,
       }
-    }).then(() => {
-      boarding.forEach(({ rider }) => rider.removeFromParent())
-    })
+      await this.animate(510 + Math.min(760, transition.boarded.length * 15), progress => {
+        boarding.progress = progress
+        this.crowd.advance(this.state.cursor, this.clock, boarding)
+      })
+      if (this.disposed) return
+      const departures = transition.boarded.filter(passenger => passenger.full).map(passenger => {
+        const object = this.parkedMeshes.get(passenger.id)
+        return { object, start: object.position.x, direction: passenger.slot % 2 === 0 ? 1 : -1 }
+      })
+      if (departures.length) {
+        await this.animate(205, progress => {
+          for (const { object, start, direction } of departures) {
+            object.position.x = start + ((direction * 7.2) - start) * progress
+            object.position.z = DOCK_Z + Math.sin(progress * (Math.PI / 2)) * .59
+          }
+          this.crowd.advance(transition.state.cursor, this.clock)
+        })
+      }
+    } finally {
+      this.animating = false
+    }
   }
 
   bump(bus) {
@@ -594,7 +884,7 @@ export class World {
     const origin = object.position.clone()
     const step = DIRECTIONS[bus.direction]
     return this.animate(240, progress => {
-      const offset = Math.sin(progress * 3 * Math.PI) * (1 - progress) * this.cell * .17
+      const offset = Math.sin(progress * 3 * Math.PI) * (1 - progress) * .18
       object.position.set(origin.x + step.x * offset, origin.y, origin.z + step.y * offset)
     })
   }
@@ -602,8 +892,11 @@ export class World {
   animate(duration, draw) {
     return new Promise(resolve => {
       const start = performance.now()
+      let last = start
       const step = time => {
         if (this.disposed) return resolve()
+        this.clock += Math.min(.065, (time - last) / 1000)
+        last = time
         const progress = Math.min(1, (time - start) / duration)
         draw(progress)
         this.render()
@@ -616,8 +909,11 @@ export class World {
 
   destroy() {
     this.disposed = true
+    this.refreshLoop()
+    this.crowd?.destroy()
     this.observer.disconnect()
     this.scene.traverse(object => {
+      if (object.userData.baked) object.geometry.dispose()
       if (object.userData.disposeMaterial) {
         object.material.map.dispose()
         object.material.dispose()

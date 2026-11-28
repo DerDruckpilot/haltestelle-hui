@@ -1,10 +1,10 @@
 import {
   ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bus, Check, ChevronDown, ChevronLeft, ChevronRight,
   Circle, Cloud, Diamond, Flower2, Grid2X2, Heart, House, Lightbulb, Lock,
-  Map as MapIcon, Music2, Navigation, Pause, Play, RotateCcw, Settings2, Smartphone, Sparkles,
+  Map as MapIcon, Music2, Pause, Play, RotateCcw, Settings2, Smartphone, Sparkles,
   Star, Sun, Triangle, Undo2, Users, Volume2, X, Zap, Wind,
 } from 'lucide'
-import { blockers, COLORS, DIRECTIONS, DISTRICTS, findHint, getLevel, initialState, LEVELS, move, restore } from './game.js'
+import { COLORS, CURRENT_LAYOUT, DIRECTIONS, DISTRICTS, findHint, getLevel, initialState, LEVELS, move, remaining, restore, VEHICLES } from './game.js'
 import { AVATARS, cleared, nextLevel, readData, writeData } from './storage.js'
 import { Sound } from './sound.js'
 import './style.css'
@@ -15,7 +15,7 @@ const icons = {
   lock: Lock, check: Check, 'flower-2': Flower2, sun: Sun, sparkles: Sparkles, heart: Heart,
   diamond: Diamond, circle: Circle, users: Users, help: Lightbulb, undo: Undo2,
   reset: RotateCcw, home: House, volume: Volume2, music: Music2, wind: Wind, phone: Smartphone,
-  grid: Grid2X2, navigation: Navigation, 0: ArrowUp, 1: ArrowRight, 2: ArrowDown, 3: ArrowLeft,
+  grid: Grid2X2, 0: ArrowUp, 1: ArrowRight, 2: ArrowDown, 3: ArrowLeft,
   triangle: Triangle,
 }
 
@@ -138,16 +138,15 @@ function levelMap() {
 
 function gameScreen() {
   const district = DISTRICTS[round.level.district]
-  return '<main class="play-stage" style="--district:' + district.color + ';--district-ink:' + district.ink + '">' +
+  return '<main class="play-stage" style="--district:' + district.color + '">' +
     '<header class="game-head">' + iconControl('game-levels', 'Levelübersicht', 'grid') +
     '<div class="game-heading"><p>' + icon(district.icon, 14) + ' Level ' + round.level.id + ' · ' + district.name + '</p>' +
     '<h1>' + round.level.name + '</h1></div>' + iconControl('pause', 'Pause', 'pause') + '</header>' +
     '<div id="game-status" class="game-status"></div>' +
     '<section class="field" aria-label="3D-Busbahnhof">' +
-    '<div id="world" class="world"></div><div class="field-legend"><span>Warteschlange</span><span>Busbahnhof</span></div>' +
-    '<div id="board" class="board" aria-label="Busse und freie Bahnsteige"></div>' +
-    '<div id="field-note" class="field-note" role="status"></div></section>' +
-    '<div class="game-foot"><div class="game-help">' + icon('navigation', 19) + '<span>Tippe einen Bus an.</span></div>' +
+    '<div id="world" class="world"></div><div class="field-legend"><span>Fahrgastring</span><span>Bahnsteige</span></div>' +
+    '<div id="board" class="board" aria-label="Fahrzeuge und freie Bahnsteige"></div></section>' +
+    '<div class="game-foot"><div id="field-note" class="field-note" role="status"></div>' +
     '<div class="tools"><button data-action="undo" type="button" class="tool">' + icon('undo', 20) + '<span>Zurück</span></button>' +
     '<button data-action="hint" type="button" class="tool hint-tool">' + icon('help', 20) + '<span>Tipp</span></button></div></div></main>'
 }
@@ -176,6 +175,7 @@ function mount(nextPage) {
       showSymbols: profile().settings.symbols,
       onFrame: view => { if (page === 'game') positionBoard(view) },
     })
+    if (modal) world.setPaused(true)
   }).catch(() => {
     if (id !== renderId) return
     host.classList.add('graphics-lost')
@@ -185,10 +185,8 @@ function mount(nextPage) {
 
 function gameText() {
   if (feedback) return feedback
-  if (round.level.id === 1 && round.moves.length < 2) {
-    return round.moves.length === 0 ? 'Findest du den korallfarbenen Bus mit dem Herz?' : 'Schau, welche Farbe vorne wartet.'
-  }
-  return 'Folge den Pfeilen auf den Busdächern.'
+  if (round.level.id === 1 && !round.moves.length) return 'Finde ein korallfarbenes Fahrzeug mit freier Ausfahrt.'
+  return 'Dachpfeile zeigen die Ausfahrt.'
 }
 
 function updateGame() {
@@ -204,23 +202,23 @@ function updateGame() {
     '</span></strong><span>eingestiegen</span><div class="mini-progress" aria-hidden="true"><i style="width:' +
     state.cursor / level.queue.length * 100 + '%"></i></div></div>'
 
-  const remaining = level.buses.filter(bus => state.mask & (1 << bus.id))
+  const vehicles = remaining(level, state)
   const board = document.querySelector('#board')
-  board.innerHTML = remaining.map(bus => {
+  board.innerHTML = vehicles.map(bus => {
     const color = COLORS[bus.color]
     return '<button type="button" data-action="bus" data-bus="' + bus.id +
       '" class="bus-target' + (hintId === bus.id ? ' hinted' : '') + (blockedIds.includes(bus.id) ? ' blocked' : '') +
-      '" style="--bus-color:' + color.hex + ';--bus-ink:' + color.dark + '" aria-label="' + color.name + ', ' + bus.seats +
-      ' Plätze, Richtung ' + DIRECTIONS[bus.direction].name + ', Bus ' + (bus.id + 1) + '">' +
-      '<span class="bus-fallback">' + icon(bus.direction, 19) +
-      (profile().settings.symbols ? icon(color.mark, 13) : '') + '</span></button>'
+      '" style="--bus-color:' + color.hex + ';--bus-ink:' + color.dark + '" aria-label="' + color.name + ', ' +
+      VEHICLES[bus.type].name + ', ' + bus.seats + ' Plätze, Richtung ' + DIRECTIONS[bus.direction].name + '">' +
+      '<span class="bus-fallback">' + icon(bus.direction, 19) + (profile().settings.symbols ? icon(color.mark, 13) : '') +
+      '</span><span class="seat-tag" aria-hidden="true">' + bus.seats + '</span></button>'
   }).join('') + state.parked.map((bus, index) => {
     const item = level.buses[bus?.id]
     const color = COLORS[item?.color]
     return '<span class="slot-label' + (bus ? ' occupied' : '') + '" data-slot="' + index + '" aria-label="' +
       (bus ? color.name + ': ' + bus.left + ' freie Sitze' : 'Freier Bahnsteig ' + (index + 1)) +
       '" style="' + (color ? '--slot:' + color.light + ';--slot-ink:' + color.dark : '') + '">' +
-      (bus ? bus.left : index + 1) + '</span>'
+      (bus ? '<strong>' + bus.left + '</strong><small>/' + item.seats + '</small>' : index + 1) + '</span>'
   }).join('')
   positionBoard(world)
   document.querySelector('#field-note').textContent = gameText()
@@ -243,9 +241,9 @@ function positionBoard(view) {
     const back = (bus.length - 1) / 2
     const pos = view?.busBox(bus) || {
       x: 9 + (bus.x - step.x * back + .5) * 82 / level.width,
-      y: 31 + (bus.y - step.y * back + .5) * 62 / level.height,
+      y: 48 + (bus.y - step.y * back + .5) * 48 / level.height,
       width: (step.x ? bus.length : 1) * 78 / level.width,
-      height: (step.y ? bus.length : 1) * 57 / level.height,
+      height: (step.y ? bus.length : 1) * 45 / level.height,
     }
     button.style.left = toPercent(pos.x)
     button.style.top = toPercent(pos.y)
@@ -255,8 +253,8 @@ function positionBoard(view) {
   for (const slot of board.querySelectorAll('[data-slot]')) {
     const index = +slot.dataset.slot
     const point = view?.slotPoint(index)
-    if (point) point.z += .80
-    const pos = point ? view.project(point) : { x: 50 + (index - (level.slots - 1) / 2) * 16, y: 27 }
+    if (point) point.z += .64
+    const pos = point ? view.project(point) : { x: 50 + (index - (level.slots - 1) / 2) * 17, y: 41 }
     slot.style.left = toPercent(pos.x)
     slot.style.top = toPercent(pos.y)
   }
@@ -264,9 +262,9 @@ function positionBoard(view) {
 
 function begin(id, resume = false) {
   if (id < 1 || id > nextLevel(profile())) return
-  const level = getLevel(id)
   const player = profile()
-  const run = resume && player.run?.id === id ? player.run : { id, moves: [], helps: 0 }
+  const run = resume && player.run?.id === id ? player.run : { id, layout: CURRENT_LAYOUT, moves: [], helps: 0 }
+  const level = getLevel(id, run.layout)
   const history = restore(level, run.moves)
   round = { level, state: history.at(-1), moves: [...run.moves], history, helps: run.helps }
   busy = false
@@ -287,7 +285,7 @@ function persistRound() {
     player.stars[level.id] = Math.max(player.stars[level.id] || 0, score)
     round.score = score
     player.run = null
-  } else player.run = { id: level.id, moves: [...moves], helps }
+  } else player.run = { id: level.id, layout: level.layout, moves: [...moves], helps }
   save()
 }
 
@@ -300,7 +298,7 @@ async function sendBus(id) {
   hintId = null
   if (result.reason === 'blocked') {
     sound.play('blocked')
-    feedback = 'Da steht noch ein Bus im Weg.'
+    feedback = 'Da steht noch ein Fahrzeug im Weg.'
     blockedIds = [id, ...result.blocked]
     busy = true
     updateGame()
@@ -316,7 +314,7 @@ async function sendBus(id) {
   if (!result.state) return
   busy = true
   blockedIds = []
-  feedback = 'Der Bus fährt zum Bahnsteig …'
+  feedback = 'Fahrzeug unterwegs …'
   sound.play('drive')
   updateGame()
   try {
@@ -329,7 +327,7 @@ async function sendBus(id) {
       persistRound()
       busy = false
       world?.updateState(result.state)
-      feedback = result.boarded.length ? result.boarded.length + ' Fahrgäste sind eingestiegen!' : 'Der Bus wartet auf seine Fahrgäste.'
+      feedback = result.boarded.length ? '+' + result.boarded.length + ' Fahrgäste an Bord!' : 'Wartet auf passende Fahrgäste.'
       updateGame()
       if (result.state.result === 'won') {
         sound.play('win')
@@ -350,7 +348,7 @@ function undo() {
   round.helps++
   hintId = null
   blockedIds = []
-  feedback = 'Der letzte Bus ist wieder auf dem Parkplatz.'
+  feedback = 'Das Fahrzeug ist zurück auf dem Parkplatz.'
   persistRound()
   closeDialog()
   world?.updateState(round.state)
@@ -366,7 +364,7 @@ function findNext() {
     round.helps++
     const bus = round.level.buses[hintId]
     const waits = bus.color !== round.level.queue[round.state.cursor]
-    feedback = waits ? 'Dieser Bus macht Platz für die nächste Fahrt.' : 'Dieser Bus passt zur Warteschlange.'
+    feedback = waits ? 'Dieses Fahrzeug macht Platz für die nächste Fahrt.' : 'Dieses Fahrzeug passt zur Warteschlange.'
     persistRound()
   }
   sound.play('hint')
@@ -426,10 +424,10 @@ function dialogContent(type) {
       '<li>Aktiviere bei Bedarf <strong>Als Web-App öffnen</strong> und tippe auf <strong>Hinzufügen</strong>.</li></ol>'
   }
   return titleBlock('So geht’s', 'Alle Fahrgäste sollen mitfahren.', 'help', 'gold') +
-    '<ol class="dialog-steps"><li>Schau, welche Farbe vorne in der Schlange wartet.</li>' +
-    '<li>Tippe auf einen Bus mit freier Ausfahrt. Der Dachpfeil zeigt seine Fahrtrichtung.</li>' +
-    '<li>Die Fahrgäste steigen der Reihe nach farblich passend ein. Volle Busse fahren ab und geben den Bahnsteig frei.</li>' +
-    '<li>Bei einem Stau kannst du Züge zurücknehmen. Es gibt kein Zeitlimit.</li></ol>'
+    '<ol class="dialog-steps"><li>Schau, welche Farbe am Ausgang des Fahrgastrings wartet.</li>' +
+    '<li>Tippe auf ein Fahrzeug mit freier Ausfahrt. Der Dachpfeil zeigt seine Richtung, die Zahl seine Plätze.</li>' +
+    '<li>Der Kleinwagen nimmt 8, der Kleinbus 16 und der Stadtbus 28 Fahrgäste mit.</li>' +
+    '<li>Volle Fahrzeuge fahren ab und geben den Bahnsteig frei. Bei Stau kannst du Züge zurücknehmen.</li></ol>'
 }
 
 function openDialog(type) {
@@ -440,7 +438,8 @@ function openDialog(type) {
   dialog.setAttribute('aria-labelledby', 'dialog-title')
   if (!dialog.open) dialog.showModal()
   else dialog.querySelector('[autofocus]').focus()
-  sound.paused = type === 'pause' || type === 'settings' && page === 'game'
+  sound.paused = page === 'game'
+  world?.setPaused(true)
   sound.sync()
 }
 
@@ -448,6 +447,7 @@ function closeDialog() {
   if (dialog.open) dialog.close()
   modal = undefined
   sound.paused = false
+  world?.setPaused(false)
   sound.sync()
   if (focusBeforeDialog?.isConnected) focusBeforeDialog.focus({ preventScroll: true })
 }
