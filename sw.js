@@ -1,6 +1,6 @@
 const prefix = 'haltestelle-hui:' + new URL(self.registration.scope).pathname + ':'
-const cacheName = prefix + '3075ea849a773aec'
-const assets = ["./","./index.html","./assets/index-CnGJJsOW.js","./assets/world-Da8klfyI.js","./assets/index-C93YIL7V.css","./art/blumenpark.webp","./fonts/BRICOLAGE-GROTESQUE-LICENSE.txt","./fonts/NUNITO-LICENSE.txt","./fonts/body.woff2","./fonts/display.woff2","./icons/hui-180.png","./icons/hui-192.png","./icons/hui-512.png","./icons/hui-maskable.png","./manifest.webmanifest","./models/KENNEY-LICENSE.txt","./models/Textures/texture-a.png","./models/Textures/texture-b.png","./models/city-bus.glb","./models/city-car.glb","./models/minibus.glb","./models/passenger-a.glb","./models/passenger-b.glb"]
+const cacheName = prefix + 'f33c1c7ba5aa4d5e'
+const assets = ["./","./index.html","./assets/index-CMDSUg-r.js","./assets/world-CunQ5U4c.js","./assets/index-BfgKjTZf.css","./art/bluetenranke.webp","./art/blumenpark-pavillon.webp","./art/blumenpark.webp","./fonts/BRICOLAGE-GROTESQUE-LICENSE.txt","./fonts/NUNITO-LICENSE.txt","./fonts/body.woff2","./fonts/display.woff2","./icons/hui-180.png","./icons/hui-192.png","./icons/hui-512.png","./icons/hui-maskable.png","./manifest.webmanifest","./models/KENNEY-LICENSE.txt","./models/Textures/texture-a.png","./models/Textures/texture-b.png","./models/city-bus.glb","./models/city-car.glb","./models/minibus.glb","./models/passenger-a.glb","./models/passenger-b.glb"]
 let legacyCache
 
 self.addEventListener('install', event => {
