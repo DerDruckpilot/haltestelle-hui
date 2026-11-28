@@ -13,6 +13,7 @@ Spielstände und Einstellungen bleiben im jeweiligen Browser beziehungsweise in 
 ## So geht’s
 
 - Ein Fahrzeug fährt in Richtung seines Dachpfeils, wenn der Weg frei ist. Kleinwagen haben 8, Kleinbusse 16 und Stadtbusse 28 Plätze.
+- Die ersten Level haben sechs Farben, spätere bis zu elf. Schicke zuerst Fahrzeuge für Gruppen, die bereits groß genug sind. Sonst können alle Stellplätze belegt sein, während die passenden Fahrgäste noch in den seitlichen Warteschlangen stehen.
 - Alle Fahrgäste auf dem unteren Abschnitt des Rundlaufs können zu einem Fahrzeug ihrer Farbe abbiegen, sobald ein Sitz frei ist. Beim Einsteigen und Nachrücken von beiden Seiten gehen sie zügiger als auf dem Rundweg.
 - Ein volles Fahrzeug fährt los und gibt seinen Stellplatz frei. Die Nummer eines belegten Stellplatzes übernimmt die Fahrzeugfarbe. Seine Beschriftung nennt die freien Sitze.
 - Jedes Profil startet mit drei Stellplätzen. Ein erstmals gelöstes Level bringt 40 Münzen. Über **Pause → Stellplätze** oder einen gesperrten Stellplatz kannst du vier weitere Plätze für 80, 140, 220 und 320 Münzen freischalten. Bereits gelöste Level zählen beim Update mit.

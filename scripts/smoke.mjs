@@ -2,14 +2,16 @@ import assert from 'node:assert/strict'
 import { chromium, devices, webkit } from 'playwright'
 import { blockers, getLevel } from '../src/game.js'
 import { createTraffic } from '../src/traffic.js'
+import { SCENE_FRAME } from '../src/walkway.js'
 
 const origin = process.env.HUI_URL || 'http://127.0.0.1:4187/'
 const level = getLevel(1)
 const start = createTraffic(level)
 const blocked = level.buses.find(bus => blockers(level, start, bus).length)
+const proMax = devices['iPhone 16 Pro Max']
 const launch = [
   [chromium, { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }, { viewport: { width: 1440, height: 900 } }, 'Chromium'],
-  [webkit, {}, devices['iPhone 13'], 'WebKit · iPhone 13'],
+  [webkit, {}, { ...proMax, viewport: proMax.screen }, 'WebKit · iPhone 16 Pro Max'],
 ]
 
 for (const [engine, options, device, name] of launch) {
@@ -36,6 +38,7 @@ for (const [engine, options, device, name] of launch) {
     assert.equal(await page.locator('.level-card').count(), 20)
     assert.equal(await page.locator('.level-card:enabled').count(), 1)
     await button(/^Level 1,/).click()
+    if (device.hasTouch) await page.addStyleTag({ content: '.play-stage { --game-safe-top: 62px; --game-safe-bottom: 34px }' })
     await page.locator('.world > canvas:not(.plaza-effects)').waitFor()
     await page.waitForFunction(() => document.querySelector('.plaza-art')?.naturalWidth > 0)
     assert.equal(await page.locator('[data-slot]').count(), 7)
@@ -44,12 +47,20 @@ for (const [engine, options, device, name] of launch) {
       const field = document.querySelector('.field').getBoundingClientRect()
       const world = document.querySelector('.field .world').getBoundingClientRect()
       const tools = document.querySelector('.tools').getBoundingClientRect()
-      return { viewport: innerHeight, bottom: stage.bottom, field: field.height / innerHeight, controls: tools.bottom, ratio: world.width / world.height }
+      const header = document.querySelector('.game-head')
+      return { viewport: innerHeight, bottom: stage.bottom, field: field.height / innerHeight, controls: tools.bottom,
+        ratio: world.width / world.height, sideGap: field.width - world.width, headerTop: header.getBoundingClientRect().top,
+        headerBottom: header.getBoundingClientRect().bottom, statusTop: document.querySelector('.game-status').getBoundingClientRect().top,
+        headerColor: getComputedStyle(header).backgroundColor }
     })
     assert.equal(fit.bottom, fit.viewport)
     assert.ok(fit.field > .70)
     assert.ok(fit.controls <= fit.viewport)
-    assert.ok(Math.abs(fit.ratio - (12.24 / 21.62)) < .002)
+    assert.ok(Math.abs(fit.ratio - SCENE_FRAME.width / SCENE_FRAME.height) < .001)
+    assert.equal(fit.headerTop, 0)
+    assert.equal(fit.headerBottom, fit.statusTop)
+    assert.equal(fit.headerColor, 'rgb(23, 62, 77)')
+    if (device.hasTouch) assert.ok(fit.sideGap < 1)
     assert.deepEqual(new Set(await page.locator('.seat-tag').allTextContents()), new Set(['8', '16', '28']))
     assert.equal(await page.locator('.bay-lock').count(), 4)
     await page.locator('.bay-lock').first().click()

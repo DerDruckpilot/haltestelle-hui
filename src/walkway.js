@@ -1,8 +1,9 @@
-export const RING_SPEED = .65
-export const FEEDER_SPEED = 1.00
-export const BOARDING_SPEED = 1.10
-export const ROUTE_VERSION = 2
-export const SCENE_FRAME = { width: 12.24, height: 21.62, plazaHeight: .3083, cameraY: 24, cameraZ: 17.4, centerZ: 1.47 }
+export const RING_SPEED = .86
+export const FEEDER_SPEED = 1.70
+export const BOARDING_SPEED = 1.85
+export const ROUTE_VERSION = 3
+// The park and its paths keep their original top edge when the court becomes shorter.
+export const SCENE_FRAME = { width: 12.24, height: 20.34, top: 10.81, plazaHeight: 6.665446, cameraY: 24, cameraZ: 17.4, centerZ: 1.47 }
 export const TERMINAL = { z: -7.10 }
 export const RING_ROWS = 28
 export const RING_SIZE = RING_ROWS * 4
@@ -29,14 +30,14 @@ export const bayX = slot => (slot - (BAY_COUNT - 1) / 2) * 1.47 + .18
 function fromPlate(u, v) {
   return {
     x: (u - .5) * SCENE_FRAME.width,
-    z: SCENE_FRAME.centerZ + ((v * SCENE_FRAME.plazaHeight - .5) * SCENE_FRAME.height + ground * Math.sin(tilt)) / Math.cos(tilt),
+    z: SCENE_FRAME.centerZ + (v * SCENE_FRAME.plazaHeight - SCENE_FRAME.top + ground * Math.sin(tilt)) / Math.cos(tilt),
   }
 }
 
 export function toPlate({ x, z }) {
   return {
     u: x / SCENE_FRAME.width + .5,
-    v: (.5 + ((z - SCENE_FRAME.centerZ) * Math.cos(tilt) - ground * Math.sin(tilt)) / SCENE_FRAME.height) / SCENE_FRAME.plazaHeight,
+    v: (SCENE_FRAME.top + (z - SCENE_FRAME.centerZ) * Math.cos(tilt) - ground * Math.sin(tilt)) / SCENE_FRAME.plazaHeight,
   }
 }
 

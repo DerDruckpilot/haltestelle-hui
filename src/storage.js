@@ -56,7 +56,7 @@ export function readData(storage) {
       }
       const run = source.run
       if (!run || !Number.isInteger(run.id) || run.id < 1 || run.id > nextLevel(profile)) return
-      const layout = run.layout === 1 || (run.layout == null && run.moves?.length) ? 1 : CURRENT_LAYOUT
+      let layout = [1, 2].includes(run.layout) ? run.layout : run.layout == null && run.moves?.length ? 1 : CURRENT_LAYOUT
       const level = getLevel(run.id, layout)
       const places = placesFor(profile)
       const current = loadTraffic(level, run.traffic, places)
@@ -73,6 +73,10 @@ export function readData(storage) {
         state = createTraffic(level, places, legacy.at(-1))
       }
       if (state.result === 'won') return
+      if (layout !== CURRENT_LAYOUT && !state.boarded && !history.length && !state.parked.some(Boolean)) {
+        layout = CURRENT_LAYOUT
+        state = createTraffic(getLevel(run.id, layout), places)
+      }
       profile.run = {
         id: run.id, layout,
         traffic: serializeTraffic(state),

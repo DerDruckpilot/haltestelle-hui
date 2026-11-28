@@ -369,38 +369,53 @@ h1, h2 { font-family: var(--display); }
 .filled-star { color: #a05e16; fill: #ffd264; }
 .empty-star { color: #a397b5; fill: #f1ecfa; }
 
-body[data-page='game'] {
+html:has(body[data-page='game']), body[data-page='game'] {
   overflow: hidden;
   overscroll-behavior: none;
-  background: #18404f;
+  background: #173e4d;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 body[data-page='game'] #screen { min-height: 0; }
 .play-stage {
+  --game-safe-top: env(safe-area-inset-top, 0px);
+  --game-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --game-header-height: 50px;
   height: 100vh;
   height: 100dvh;
   display: flex;
   flex-direction: column;
   width: min(590px, 100%);
   margin-inline: auto;
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) max(clamp(14px, 4.35vw, 26px), env(safe-area-inset-bottom)) env(safe-area-inset-left);
+  padding: calc(var(--game-safe-top) + var(--game-header-height)) env(safe-area-inset-right)
+    max(12px, var(--game-safe-bottom)) env(safe-area-inset-left);
   color: #f4faf8;
   background: #173e4d;
   overflow: hidden;
 }
+@media (display-mode: standalone) {
+  .play-stage { height: 100lvh; }
+}
 .game-head {
-  flex: 0 0 auto;
+  /* Give iOS an opaque layer from the top edge through the whole header. */
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 3;
+  width: min(590px, 100%);
+  margin-inline: auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: clamp(52px, 14.25vw, 84px);
+  min-height: calc(var(--game-safe-top) + var(--game-header-height));
   gap: 8px;
-  padding: 4px clamp(8px, 2.6vw, 16px) 6px;
+  padding: calc(var(--game-safe-top) + 2px) max(env(safe-area-inset-right), clamp(8px, 2.6vw, 16px)) 3px
+    max(env(safe-area-inset-left), clamp(8px, 2.6vw, 16px));
   color: #f7fffc;
-  background: radial-gradient(ellipse at 28% 15%, #306675, #183f4e 100%);
+  background: #173e4d;
 }
 .game-head .icon-button {
-  width: clamp(38px, 10.05vw, 59px);
-  min-height: clamp(38px, 10.05vw, 59px);
+  width: 44px;
+  min-height: 44px;
   border: 1px solid #a6c1c9;
   border-radius: clamp(12px, 3.15vw, 20px);
   color: #f6fbfc;
@@ -415,12 +430,11 @@ body[data-page='game'] #screen { min-height: 0; }
   text-overflow: ellipsis;
   white-space: nowrap;
   font-family: var(--body);
-  font-size: clamp(1.19rem, 5.44vw, 2rem);
+  font-size: clamp(1.19rem, 5.44vw, 1.48rem);
   font-weight: 1000;
   letter-spacing: -.035em;
   line-height: 1.08;
   text-shadow: 0 1px 1px #173d4e;
-  transform: translateY(2px);
 }
 .game-heading p {
   display: flex;
@@ -430,7 +444,7 @@ body[data-page='game'] #screen { min-height: 0; }
   margin-bottom: 3px;
   color: #d6eee9;
   font-weight: 930;
-  font-size: clamp(.71rem, 3.15vw, 1.17rem);
+  font-size: clamp(.71rem, 3.15vw, .87rem);
   line-height: 1;
 }
 .game-status {
@@ -440,7 +454,7 @@ body[data-page='game'] #screen { min-height: 0; }
   align-items: center;
   justify-content: flex-end;
   gap: 4px;
-  min-height: clamp(30px, 8.5vw, 50px);
+  min-height: 28px;
   padding: 2px clamp(8px, 2.8vw, 17px);
   background: linear-gradient(180deg, #eff4f6, #e8eef1);
   color: #243850;
@@ -455,25 +469,24 @@ body[data-page='game'] #screen { min-height: 0; }
   flex: 1 1 auto;
   min-height: 0;
   container-type: size;
+  display: grid;
+  place-items: center;
   background: radial-gradient(ellipse at 50% 43%, #385564, #173b4a 84%);
   overflow: hidden;
 }
-.field .world, .field .board {
-  inset: auto;
-  top: 50%;
-  left: 50%;
-  width: min(100%, 56.614246cqh);
-  aspect-ratio: 12.24 / 21.62;
-  transform: translate(-50%, -50%);
+.field-view {
+  position: relative;
+  width: min(100%, calc(100cqh * var(--field-ratio)));
+  aspect-ratio: var(--field-ratio);
 }
-.field .world { background: linear-gradient(#e2c8bc 0 30.83%, #747a95 30.83% 100%); }
-.field .world.graphics-lost { background: linear-gradient(#ddccb6 0 31%, #505a71 31% 48%, #9098ad 48% 100%); }
+.field .world { background: linear-gradient(#e2c8bc 0 var(--plaza-height), #747a95 var(--plaza-height) 100%); }
+.field .world.graphics-lost { background: linear-gradient(#ddccb6 0 var(--plaza-height), #505a71 var(--plaza-height) 48%, #9098ad 48% 100%); }
 .field .world > canvas:not(.plaza-effects) { position: relative; z-index: 1; }
 .plaza-art, .world .plaza-effects {
   position: absolute;
   inset: 0 0 auto;
   width: 100%;
-  height: 30.83%;
+  height: var(--plaza-height);
   object-fit: contain;
   pointer-events: none;
 }
@@ -495,7 +508,7 @@ body[data-page='game'] #screen { min-height: 0; }
 }
 .field:has(.graphics-lost) .field-legend { visibility: visible; }
 .field-legend span:last-child { margin-top: 37px; }
-.board { position: absolute; z-index: 2; pointer-events: none; }
+.board { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
 .bus-target, .slot-label {
   position: absolute;
   transform: translate(-50%, -50%);
@@ -572,10 +585,9 @@ body[data-page='game'] #screen { min-height: 0; }
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  min-height: clamp(49px, 14.05vw, 83px);
-  padding: 4px clamp(9px, 3vw, 18px) 5px clamp(9px, 2.65vw, 16px);
+  min-height: 50px;
+  padding: 2px clamp(9px, 3vw, 18px) 2px clamp(9px, 2.65vw, 16px);
   border-top: 1px solid #a7ced5;
-  border-bottom: 1px solid #54838c;
   background: radial-gradient(ellipse at 17% 8%, #306a78, #1c4b5c 84%);
 }
 .field-note {
@@ -588,7 +600,7 @@ body[data-page='game'] #screen { min-height: 0; }
 .tools { display: flex; align-items: center; }
 .tool {
   display: inline-flex;
-  min-height: clamp(38px, 10.5vw, 62px);
+  min-height: 44px;
   align-items: center;
   justify-content: center;
   gap: 4px;

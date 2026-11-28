@@ -1,6 +1,6 @@
 import {
-  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bus, Check, ChevronDown, ChevronLeft, ChevronRight,
-  Circle, Cloud, Coins, Diamond, Plus, Flower2, Grid2X2, Heart, House, Lightbulb, Lock,
+  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Asterisk, Bus, Check, ChevronDown, ChevronLeft, ChevronRight,
+  Circle, Cloud, Coins, Diamond, Plus, Flower2, Grid2X2, Heart, Hexagon, House, Lightbulb, Lock, Moon, Square,
   Map as MapIcon, Music2, Pause, Play, RotateCcw, Settings2, Smartphone, Sparkles,
   Star, Sun, Triangle, Undo2, Users, Volume2, X, Zap, Wind,
 } from 'lucide'
@@ -8,7 +8,7 @@ import { COLORS, CURRENT_LAYOUT, DIRECTIONS, DISTRICTS, getLevel, LEVELS, remain
 import { AVATARS, balance, buyPlace, cleared, nextLevel, placesFor, readData, writeData } from './storage.js'
 import { LEVEL_COINS, PLACE_PRICES, START_PLACES, copyTraffic, createTraffic, dispatch, freeBay, loadTraffic, serializeTraffic, settleTraffic, tickTraffic, trafficHint } from './traffic.js'
 import { Sound } from './sound.js'
-import { BAY_COUNT } from './walkway.js'
+import { BAY_COUNT, SCENE_FRAME } from './walkway.js'
 import './style.css'
 
 const icons = {
@@ -19,6 +19,7 @@ const icons = {
   reset: RotateCcw, home: House, volume: Volume2, music: Music2, wind: Wind, phone: Smartphone,
   grid: Grid2X2, 0: ArrowUp, 1: ArrowRight, 2: ArrowDown, 3: ArrowLeft,
   triangle: Triangle,
+  asterisk: Asterisk, hexagon: Hexagon, moon: Moon, square: Square,
 }
 
 function icon(name, size = 22, className = '') {
@@ -145,6 +146,8 @@ function levelMap() {
 
 function gameScreen() {
   const district = DISTRICTS[round.level.district]
+  const frameRatio = SCENE_FRAME.width / SCENE_FRAME.height
+  const parkHeight = SCENE_FRAME.plazaHeight / SCENE_FRAME.height * 100
   return '<main class="play-stage">' +
     '<header class="game-head">' + iconControl('game-levels', 'Levelübersicht', 'grid') +
     '<div class="game-heading"><p>' + icon(district.icon, 14) + ' Level ' + round.level.id + ' · ' + district.name + '</p>' +
@@ -152,9 +155,10 @@ function gameScreen() {
     '<div id="game-status" class="game-status"><span class="sr-only">Guthaben <b id="coin-balance"></b> Münzen</span>' +
     '<span class="sr-only bay-occupancy"></span><div class="passenger-progress"><strong><b id="boarded-number"></b><span> / ' +
     round.level.queue.length + '</span> eingestiegen</strong><div class="mini-progress" aria-hidden="true"><i></i></div></div></div>' +
-    '<section class="field" aria-label="3D-Busbahnhof">' +
+    '<section class="field" aria-label="3D-Busbahnhof" style="--field-ratio:' + frameRatio + ';--plaza-height:' + parkHeight + '%">' +
+    '<div class="field-view">' +
     '<div id="world" class="world"></div><div class="field-legend"><span>Fahrgastring</span><span>Bahnsteige</span></div>' +
-    '<div id="board" class="board" aria-label="Fahrzeuge und Stellplätze"><div id="vehicle-targets"></div><div id="bay-targets"></div></div></section>' +
+    '<div id="board" class="board" aria-label="Fahrzeuge und Stellplätze"><div id="vehicle-targets"></div><div id="bay-targets"></div></div></div></section>' +
     '<div class="game-foot"><div id="field-note" class="field-note" role="status"></div>' +
     '<div class="tools"><button data-action="undo" type="button" class="tool">' + icon('undo', 20) +
     '<span>Zurück</span></button></div></div></main>'
@@ -201,7 +205,7 @@ function mount(nextPage) {
 function gameText() {
   if (feedback) return feedback
   if (round.state.boarding.length) return 'Fahrgäste gehen zu ihren Fahrzeugen.'
-  if (round.level.id === 1 && !round.history.length) return 'Fahrgäste steigen passend zur Farbe ein.'
+  if (round.level.id === 1 && !round.history.length) return 'Schick zuerst Fahrzeuge für große Gruppen.'
   return 'Dachpfeile zeigen die Ausfahrt.'
 }
 
@@ -268,7 +272,7 @@ function positionBoard(view, vehiclesChanged = true) {
     const back = (bus.length - 1) / 2
     const pos = view?.busBox(bus) || {
       x: 9 + (bus.x - step.x * back + .5) * 82 / level.width,
-      y: 52 + (bus.y - step.y * back + .5) * 43 / level.height,
+      y: 51.5 + (bus.y - step.y * back + .5) * 45.5 / level.height,
       width: (step.x ? bus.length : 1) * 78 / level.width,
       height: (step.y ? bus.length : 1) * 45 / level.height,
     }
@@ -286,7 +290,7 @@ function positionBoard(view, vehiclesChanged = true) {
       point.z += 1.34
       point.x += .30
     }
-    const pos = point ? view.project(point) : { x: 53 + (index - (BAY_COUNT - 1) / 2) * 11.6, y: locked ? 37 : 42.6 }
+    const pos = point ? view.project(point) : { x: 53 + (index - (BAY_COUNT - 1) / 2) * 11.6, y: locked ? 39.3 : 45.3 }
     slot.style.left = toPercent(pos.x)
     slot.style.top = toPercent(pos.y)
     if (point && locked) {

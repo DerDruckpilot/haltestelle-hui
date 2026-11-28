@@ -14,6 +14,8 @@ test('all 20 expanded levels can be won with three spaces while people circulate
     assert.equal(new Set(cells).size, cells.length)
     assert.equal(level.queue.length, level.buses.reduce((sum, bus) => sum + bus.seats, 0))
     assert.ok(level.queue.length > previousTotal)
+    assert.equal(new Set(level.buses.map(bus => bus.color)).size, level.colors)
+    assert.ok(level.colors >= 6)
     previousTotal = level.queue.length
     for (const bus of level.buses) assert.equal(bus.seats, VEHICLES[bus.type].seats)
     const state = createTraffic(level)
@@ -35,6 +37,21 @@ test('all 20 expanded levels can be won with three spaces while people circulate
     assert.equal(state.mask, 0n)
     assert.ok(state.parked.every(slot => slot === null))
     assert.ok(state.next[0] > next[0] && state.next[1] > next[1])
+  }
+})
+
+test('parking three vehicles with small waiting groups can block all three starting spaces', () => {
+  for (const { id } of LEVELS) {
+    const level = getLevel(id)
+    const state = createTraffic(level)
+    const decoys = level.buses.filter(bus => bus.color >= level.colors - 3)
+    assert.equal(decoys.length, 3)
+    for (const bus of decoys) {
+      assert.ok(Number.isInteger(dispatch(level, state, bus.id).slot))
+      settleTraffic(level, state)
+    }
+    assert.equal(state.result, 'lost', 'Level ' + id)
+    assert.equal(freeBay(state), -1)
   }
 })
 
@@ -147,6 +164,20 @@ test('saved rounds from both older layouts retain passengers, parking and undo',
   assert.equal(restored.profiles[0].stars[1], 3)
   assert.equal(restored.profiles[1].run.layout, 1)
   assert.equal(restored.profiles[1].run.traffic.boarded, 4)
+})
+
+test('an unopened old puzzle starts with the new colours while an active round retains its layout', () => {
+  const saved = defaults()
+  const level = getLevel(1, 2)
+  const state = createTraffic(level)
+  saved.profiles[0].run = { id: 1, layout: 2, traffic: serializeTraffic(state) }
+  dispatch(level, state, 0)
+  settleTraffic(level, state)
+  saved.profiles[1].run = { id: 1, layout: 2, traffic: serializeTraffic(state) }
+  const restored = readData({ getItem: () => JSON.stringify(saved) })
+  assert.equal(restored.profiles[0].run.layout, getLevel(1).layout)
+  assert.equal(restored.profiles[1].run.layout, 2)
+  assert.equal(restored.profiles[1].run.traffic.boarded, state.boarded)
 })
 
 

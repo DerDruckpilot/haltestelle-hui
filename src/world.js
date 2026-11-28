@@ -2,7 +2,7 @@ import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { COLORS, DIRECTIONS, DISTRICTS, onBoard, VEHICLES } from './game.js'
+import { COLORS, COLOR_GLYPHS, DIRECTIONS, DISTRICTS, onBoard, VEHICLES } from './game.js'
 import { toyVehicle } from './miniatures.js'
 import { Crowd, inletCurve } from './crowd.js'
 import { PlazaEffects } from './plaza-effects.js'
@@ -184,7 +184,6 @@ function vehicle(models, color, length, width, direction = 0, hasArrow = true, s
 
 const roofWhite = new T.MeshBasicMaterial({ color: '#fffdf1', toneMapped: false })
 const symbols = new Map()
-const glyphs = ['♥', '★', '◆', '●', '✿', '☀', '▲']
 function symbolMaterial(color) {
   if (!symbols.has(color)) {
     const canvas = document.createElement('canvas')
@@ -194,7 +193,7 @@ function symbolMaterial(color) {
     draw.textAlign = 'center'
     draw.textBaseline = 'middle'
     draw.font = '75px sans-serif'
-    draw.fillText(glyphs[color], 48, 52)
+    draw.fillText(COLOR_GLYPHS[color], 48, 52)
     const texture = new T.CanvasTexture(canvas)
     texture.colorSpace = T.SRGBColorSpace
     symbols.set(color, new T.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, toneMapped: false }))
@@ -527,7 +526,14 @@ function plantedIsland(parent, district) {
   if (district > 0) districtDetails(parent, district, -3.1, -10.42)
 }
 
-const LOT_Z = 7.51
+const LOT_SHIFT = .95
+const LOT_Z = 7.51 - LOT_SHIFT
+const LOT_TRIM = 1.03
+const PARKED_DIMENSIONS = {
+  car: { length: 1.72, width: .79, height: .56 },
+  van: { length: 2.06, width: .84, height: .73 },
+  bus: { length: 2.30, width: .87, height: .79 },
+}
 
 function groundShape(width, depth, radius, z) {
   const shape = new T.Shape()
@@ -662,26 +668,28 @@ function gameScenery(group) {
   slab(group, 11.25, 3.57, .73, -1.43, .049, dock)
   floor(group, 11.32, .91, .23, .054, apronRamp())
   // The lower parking court is framed like a miniature tiled curb.
-  slab(group, 12.26, 12.89, .88, 8.42, .044, '#434b63')
-  slab(group, 12.20, 12.76, .83, 8.40, .056, '#b2a8b7')
-  slab(group, 12.09, 12.64, .79, 8.43, .063, '#e4ccd1')
-  slab(group, 11.79, 12.35, .71, 8.39, .070, lot)
+  const court = (width, depth, radius, z, y, material) =>
+    slab(group, width, depth - LOT_TRIM, radius, z - LOT_SHIFT - LOT_TRIM / 2, y, material)
+  court(12.26, 12.89, .88, 8.42, .044, '#434b63')
+  court(12.20, 12.76, .83, 8.40, .056, '#b2a8b7')
+  court(12.09, 12.64, .79, 8.43, .063, '#e4ccd1')
+  court(11.79, 12.35, .71, 8.39, .070, lot)
 
-  for (const z of [.45, 1.95, 13.24]) {
+  for (const z of [.38, 1.95 - LOT_SHIFT, 13.11 - LOT_SHIFT]) {
     for (let i = -7; i <= 7; i++) box(group, .45, .014, .033, roadLine, i * .84, .085, z, .005)
   }
   for (const side of [-1, 1]) {
     for (let z = 2.30; z < 13.0; z += .94) {
-      box(group, .040, .014, .43, roadLine, side * 5.72, .084, z, .005)
+      box(group, .040, .014, .43, roadLine, side * 5.72, .084, z - LOT_SHIFT, .005)
     }
-    cone(group, side * 5.82, 2.31, .074)
-    cone(group, side * 5.81, 13.12, .074)
+    cone(group, side * 5.82, 2.31 - LOT_SHIFT, .074)
+    cone(group, side * 5.81, 13.12 - LOT_SHIFT, .074)
     dockLantern(group, side * 5.58, -.74)
     flowerPot(group, side * 6.10, -2.66)
   }
   for (const [x, z] of [[-2.73, 6.44], [2.86, 6.74], [-4.19, 9.28], [-3.91, 11.6], [-2.57, 12.47],
     [-.72, 12.41], [1.95, 12.41], [3.60, 12.37], [3.92, 10.73]]) {
-    box(group, .32, .012, .034, roadLine, x, .084, z, .005)
+    box(group, .32, .012, .034, roadLine, x, .084, z - LOT_SHIFT, .005)
   }
 }
 
@@ -758,10 +766,6 @@ function travelProgress(time) {
   return (time - ramp / 2) / (1 - ramp)
 }
 
-function turnToward(from, to, amount) {
-  return from + Math.atan2(Math.sin(to - from), Math.cos(to - from)) * amount
-}
-
 export class World {
   constructor(host, models, { level, state, reduceMotion = false, showSymbols = true, onFrame } = {}) {
     this.host = host
@@ -772,7 +776,7 @@ export class World {
     this.onFrame = onFrame
     this.scene = sceneFor(level)
     this.renderer = new T.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' })
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.8))
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
     this.renderer.toneMapping = level ? T.NeutralToneMapping : T.ACESFilmicToneMapping
     this.renderer.toneMappingExposure = level ? 1.02 : 1.13
     this.renderer.domElement.setAttribute('aria-hidden', 'true')
@@ -829,17 +833,17 @@ export class World {
   }
 
   resize() {
-    const width = this.host.clientWidth
-    const height = this.host.clientHeight
+    const { width, height } = this.host.getBoundingClientRect()
     if (!width || !height) return
     const aspect = width / height
     const hero = Math.max(14.8 / aspect, 10.95)
     const viewWidth = this.level ? SCENE_FRAME.width : hero * aspect
-    const viewHeight = viewWidth / aspect
+    const viewHeight = this.level ? SCENE_FRAME.height : viewWidth / aspect
+    const top = this.level ? SCENE_FRAME.top : viewHeight / 2
     this.camera.left = -viewWidth / 2
     this.camera.right = viewWidth / 2
-    this.camera.top = viewHeight / 2
-    this.camera.bottom = -viewHeight / 2
+    this.camera.top = top
+    this.camera.bottom = top - viewHeight
     this.camera.updateProjectionMatrix()
     this.camera.updateMatrixWorld()
     this.renderer.setSize(width, height, false)
@@ -870,12 +874,12 @@ export class World {
 
   dimensions(bus) {
     const type = VEHICLES[bus.type]
-    const across = Boolean(DIRECTIONS[bus.direction].x)
+    const unit = Math.min(this.cellX, this.cellZ)
     const length = this.level.layout === 1 ? bus.length - .16 : type.length
     return {
-      length: (across ? this.cellX : this.cellZ) * length,
-      width: (across ? this.cellZ : this.cellX) * type.width,
-      height: Math.min(this.cellX, this.cellZ) * type.height,
+      length: unit * length,
+      width: unit * type.width,
+      height: unit * type.height,
     }
   }
 
@@ -930,10 +934,10 @@ export class World {
   }
 
   platformVehicle(bus, slot) {
-    const dims = { car: [1.72, .79, .56], van: [2.06, .84, .73], bus: [2.30, .87, .79] }[bus.type]
-    const parked = vehicle(this.models, bus.color, dims[0], dims[1], 0, false, this.showSymbols, bus.type, dims[2])
+    const { length, width, height } = PARKED_DIMENSIONS[bus.type]
+    const parked = vehicle(this.models, bus.color, length, width, 0, false, this.showSymbols, bus.type, height)
     parked.position.copy(this.slotPoint(slot))
-    parked.rotation.y = BAY_ANGLE + Math.PI
+    parked.rotation.y = BAY_ANGLE
     this.platforms.add(parked)
     return parked
   }
@@ -974,25 +978,31 @@ export class World {
     if (this.reduceMotion || !object || this.contextLost) return
     const start = object.position.clone()
     const direction = DIRECTIONS[bus.direction]
+    const roadZ = .60
     const edge = start.clone()
     if (direction.x) edge.x = direction.x * 5.70
-    if (direction.y) edge.z = direction.y > 0 ? 13.85 : 2.20
+    else edge.z = direction.y > 0 ? 12.45 : roadZ
     const slot = this.slotPoint(slotIndex)
     const lane = (direction.x || Math.sign(edge.x) || 1) * 5.70
     const points = [start, edge]
-    if (direction.y) points.push(new T.Vector3(lane, .13, edge.z))
-    points.push(new T.Vector3(lane, .16, .62), new T.Vector3(slot.x + .32, .17, .60), slot)
+    if (direction.y > 0) points.push(new T.Vector3(lane, .13, edge.z))
+    if (direction.y >= 0) points.push(new T.Vector3(lane, .15, roadZ))
+    const entry = new T.Vector3(slot.x + Math.tan(BAY_ANGLE) * (roadZ - slot.z), .15, roadZ)
+    points.push(entry, slot)
     const path = drivingCurve(points)
+    const from = this.dimensions(bus)
+    const to = PARKED_DIMENSIONS[bus.type]
     this.driving = bus.id
     try {
-      const travelTime = Math.max(1450, path.getLength() * 181)
+      const travelTime = Math.max(900, path.getLength() * 106)
       await this.animate(travelTime, time => {
         const progress = travelProgress(time)
         object.position.copy(path.getPoint(progress))
         const tangent = path.getTangent(progress)
-        const heading = Math.atan2(-tangent.x, -tangent.z)
-        object.rotation.y = turnToward(heading, BAY_ANGLE + Math.PI, Math.max(0, (progress - .83) / .17))
-        object.scale.setScalar(1 - .32 * Math.max(0, (progress - .65) / .35))
+        object.rotation.y = Math.atan2(-tangent.x, -tangent.z)
+        const dock = Math.max(0, (progress - .67) / .33)
+        object.scale.set(T.MathUtils.lerp(1, to.width / from.width, dock),
+          T.MathUtils.lerp(1, to.height / from.height, dock), T.MathUtils.lerp(1, to.length / from.length, dock))
       })
     } finally {
       this.driving = undefined
@@ -1005,14 +1015,13 @@ export class World {
     this.parkedMeshes.delete(id)
     const from = object.position.clone()
     const exit = slot < 3 ? -7 : 7
-    const begin = object.rotation.y
-    const road = new T.Vector3(from.x + .44, from.y, from.z + 1.43)
+    const road = new T.Vector3(from.x + .44, from.y, from.z + .44 / Math.tan(BAY_ANGLE))
     const path = drivingCurve([from, road, new T.Vector3(exit, from.y, road.z)])
-    this.animate(Math.max(1050, path.getLength() * 174), time => {
+    this.animate(Math.max(820, path.getLength() * 106), time => {
       const progress = travelProgress(time)
       object.position.copy(path.getPoint(progress))
       const tangent = path.getTangent(progress)
-      object.rotation.y = turnToward(begin, Math.atan2(-tangent.x, -tangent.z), Math.min(1, progress * 5))
+      object.rotation.y = Math.atan2(tangent.x, tangent.z)
     }).then(() => object.removeFromParent())
   }
 

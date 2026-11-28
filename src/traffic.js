@@ -1,5 +1,5 @@
 import { blockers, onBoard, remaining } from './game.js'
-import { BAY_COUNT, BOARDING_SPEED, FEEDER_SPEED, RING_SIZE, ROUTE_VERSION, boardingPath, canBoard, enteringPath, mergeIn, pathOf, ringPosition, walkAt } from './walkway.js'
+import { BAY_COUNT, BOARDING_SPEED, FEEDER_SPEED, RING_SIZE, RING_SPEED, ROUTE_VERSION, boardingPath, canBoard, enteringPath, mergeIn, pathOf, ringPosition, walkAt } from './walkway.js'
 
 export const START_PLACES = 3
 export const PLACE_PRICES = [80, 140, 220, 320]
@@ -230,8 +230,9 @@ export function loadTraffic(level, saved, places) {
   const mask = BigInt(saved.mask)
   if (mask >= 1n << BigInt(level.count)) return null
   const previousBays = saved.parked.length < BAY_COUNT
-  const previousPaths = saved.routeVersion !== ROUTE_VERSION || previousBays
+  const previousGeometry = saved.routeVersion !== 2 && saved.routeVersion !== ROUTE_VERSION
   const state = copyTraffic({ ...saved, mask, routeVersion: ROUTE_VERSION })
+  if (saved.routeVersion !== ROUTE_VERSION) state.clock *= (previousGeometry ? .525 : .65) / RING_SPEED
   if (previousBays) state.parked.push(null)
   const parkedIds = new Set()
   for (let slot = 0; slot < state.parked.length; slot++) {
@@ -244,16 +245,17 @@ export function loadTraffic(level, saved, places) {
   if (remaining(level, state).reduce((sum, bus) => sum + bus.seats, 0) +
       state.parked.reduce((sum, bay) => sum + (bay?.left || 0), 0) !== level.queue.length - state.boarded) return null
   const repair = walk => ({ ...walk, path: pathOf(walk.path.points) })
+  const retime = (walk, oldSpeed, newSpeed) => ({ ...walk, start: state.clock - (saved.clock - walk.start) * oldSpeed / newSpeed })
   state.boarding = state.boarding.map(repair).map(walk => {
-    if (!previousPaths) return walk
-    const previousSpeed = saved.routeVersion === ROUTE_VERSION ? BOARDING_SPEED : .525
-    const current = walkAt(walk.path, (state.clock - walk.start) * previousSpeed)
+    const speed = previousGeometry ? .525 : saved.routeVersion === 2 ? 1.10 : BOARDING_SPEED
+    if (!previousGeometry && !previousBays) return speed === BOARDING_SPEED ? walk : retime(walk, speed, BOARDING_SPEED)
+    const current = walkAt(walk.path, (saved.clock - walk.start) * speed)
     return { ...walk, start: state.clock, path: boardingPath(current, walk.slot) }
   })
-  if (previousPaths) {
+  if (previousGeometry || previousBays) {
     for (const walk of state.entering) state.ring[walk.seat] = walk.id
     state.entering = []
-  } else state.entering = state.entering.map(repair)
+  } else state.entering = state.entering.map(repair).map(walk => saved.routeVersion === 2 ? retime(walk, 1.00, FEEDER_SPEED) : walk)
   const used = state.parked.findLastIndex(Boolean) + 1
   state.places = openLimit(Math.max(places, used))
   for (const bay of state.parked) if (bay) bay.arriving = false

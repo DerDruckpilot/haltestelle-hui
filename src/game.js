@@ -1,3 +1,5 @@
+import { RING_SIZE } from './walkway.js'
+
 export const COLORS = [
   { name: 'Koralle', hex: '#e92962', dark: '#a82c56', light: '#ffe0e7', mark: 'heart' },
   { name: 'Gelb', hex: '#ffc415', dark: '#89541a', light: '#fff1c5', mark: 'star' },
@@ -6,7 +8,13 @@ export const COLORS = [
   { name: 'Lila', hex: '#8a5ae4', dark: '#5e35a7', light: '#ece2ff', mark: 'flower-2' },
   { name: 'Orange', hex: '#f47a41', dark: '#9e4720', light: '#ffe6d6', mark: 'sun' },
   { name: 'Grün', hex: '#7cb84d', dark: '#466329', light: '#e7f6d5', mark: 'triangle' },
+  { name: 'Pink', hex: '#ec78b7', dark: '#a33774', light: '#ffdef2', mark: 'asterisk' },
+  { name: 'Braun', hex: '#a4683e', dark: '#63402b', light: '#f3dbc3', mark: 'hexagon' },
+  { name: 'Dunkelblau', hex: '#343f91', dark: '#202554', light: '#e1e5ff', mark: 'moon' },
+  { name: 'Creme', hex: '#f3deb1', dark: '#8a6952', light: '#fff6df', mark: 'square' },
 ]
+
+export const COLOR_GLYPHS = ['♥', '★', '◆', '●', '✿', '☀', '▲', '✱', '⬢', '☾', '■']
 
 export const DIRECTIONS = [
   { x: 0, y: -1, name: 'oben', rotation: 0 },
@@ -52,7 +60,7 @@ export const VEHICLES = {
   bus: { name: 'Stadtbus', seats: 28, cells: 3, length: 2.87, width: .90, height: .72 },
 }
 
-export const CURRENT_LAYOUT = 2
+export const CURRENT_LAYOUT = 3
 const expandedPlans = [
   [11, 7, 8, 3, 5, 1], [16, 8, 9, 4, 5, 2], [20, 9, 9, 4, 5, 2],
   [21, 9, 9, 4, 5, 2], [22, 9, 9, 5, 4, 2],
@@ -69,7 +77,9 @@ function describeLevel([name, count, width, height, colors, slots, batch], index
 }
 
 const originalLevels = originalPlans.map((plan, i) => describeLevel(plan, i, 1))
-export const LEVELS = expandedPlans.map((plan, i) => describeLevel([originalPlans[i][0], ...plan], i, CURRENT_LAYOUT))
+const expandedLevels = expandedPlans.map((plan, i) => describeLevel([originalPlans[i][0], ...plan], i, 2))
+const colorsByLevel = [6, 6, 7, 7, 7, 8, 8, 8, 8, 9, 9, 9, 9, 10, 10, 10, 10, 11, 11, 11]
+export const LEVELS = expandedLevels.map((level, i) => ({ ...level, colors: colorsByLevel[i], layout: CURRENT_LAYOUT }))
 
 function vehicleOrder(level) {
   const typePattern = ['van', 'car', 'bus', 'van', 'car', 'van', 'bus', 'bus', 'van', 'car']
@@ -157,8 +167,58 @@ function buildParkingLot(level, random, types) {
   throw new Error('Kein gültiger Parkplatz für Level ' + level.id)
 }
 
+function challengePuzzle(level) {
+  const types = vehicleOrder(level)
+  const total = types.reduce((sum, type) => sum + VEHICLES[type].seats, 0)
+  let parking
+  let delayed
+  let random
+  for (let attempt = 0; attempt < 90; attempt++) {
+    random = randomWith(16414 + level.id * 53271 + attempt * 8191)
+    parking = buildParkingLot(level, random, types)
+    const across = parking.filter(bus => DIRECTIONS[bus.direction].x).length
+    if (Math.min(across, parking.length - across) < 3) continue
+    const occupied = new Set(parking.flatMap(bus => bus.cells))
+    delayed = parking.flatMap((bus, id) => id >= 5 && !bus.travel.some(cell => occupied.has(cell)) ? [id] : []).slice(-3)
+    const delayedSeats = delayed.reduce((sum, id) => sum + VEHICLES[types[id]].seats, 0)
+    if (delayed.length === 3 && total - delayedSeats >= RING_SIZE) break
+    delayed = null
+  }
+  if (!delayed) throw new Error('Kein gültiger Fahrplan für Level ' + level.id)
+
+  const earlyColors = Array.from({ length: level.colors - delayed.length }, (_, color) => color)
+  const delayedColors = Array.from({ length: delayed.length }, (_, i) => earlyColors.length + i)
+  const regularPassengers = []
+  const waves = []
+  let regular = 0
+  let colors = earlyColors
+  const buses = parking.map((spot, id) => {
+    const type = types[id]
+    const seats = VEHICLES[type].seats
+    const late = delayed.indexOf(id)
+    let color
+    if (late >= 0) {
+      color = delayedColors[late]
+      waves.push({ color, seats: seats - 4 })
+    } else {
+      if (regular > 0 && regular % earlyColors.length === 0) colors = shuffled(earlyColors, random)
+      color = colors[regular++ % earlyColors.length]
+      regularPassengers.push(...Array(seats).fill(color))
+    }
+    return { ...spot, id, color, type, seats }
+  })
+  const queue = regularPassengers.splice(0, RING_SIZE)
+  // A few riders for each late bus are already visible. Parking all three before
+  // freeing space in the ring leaves too few matching riders to fill any of them.
+  for (let i = 0; i < 12; i++) queue.splice(5 + i * 8, 0, delayedColors[i % delayedColors.length])
+  for (const { color, seats } of waves) queue.push(...Array(seats).fill(color))
+  queue.push(...regularPassengers)
+  return { ...level, buses, queue }
+}
+
 function makePuzzle(level) {
-  const expanded = level.layout === CURRENT_LAYOUT
+  if (level.layout === CURRENT_LAYOUT) return challengePuzzle(level)
+  const expanded = level.layout === 2
   const types = expanded ? vehicleOrder(level) : null
   const random = randomWith(7313 + level.id * 53271 + (expanded ? 9101 : 0))
   const layout = !expanded && level.id === 1
@@ -199,7 +259,7 @@ function makePuzzle(level) {
 
 const puzzles = new Map()
 export function getLevel(id, layout = CURRENT_LAYOUT) {
-  const metadata = (layout === 1 ? originalLevels : LEVELS)[id - 1]
+  const metadata = (layout === 1 ? originalLevels : layout === 2 ? expandedLevels : LEVELS)[id - 1]
   if (!metadata) throw new RangeError('Unbekanntes Level')
   const key = metadata.layout + ':' + id
   if (!puzzles.has(key)) puzzles.set(key, makePuzzle(metadata))
