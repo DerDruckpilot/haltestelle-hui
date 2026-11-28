@@ -1,25 +1,30 @@
 import assert from 'node:assert/strict'
 import { chromium, devices, webkit } from 'playwright'
 import { blockers, getLevel } from '../src/game.js'
-import { createTraffic } from '../src/traffic.js'
+import { createTraffic, dispatch, settleTraffic } from '../src/traffic.js'
 import { SCENE_FRAME } from '../src/walkway.js'
 
 const origin = process.env.HUI_URL || 'http://127.0.0.1:4187/'
 const level = getLevel(1)
 const start = createTraffic(level)
 const blocked = level.buses.find(bus => blockers(level, start, bus).length)
+const waiting = level.buses.find(bus => bus.color >= level.colors - 3)
+const waitingTraffic = createTraffic(level)
+dispatch(level, waitingTraffic, waiting.id)
+settleTraffic(level, waitingTraffic)
 const proMax = devices['iPhone 16 Pro Max']
 const launch = [
   [chromium, { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }, { viewport: { width: 1440, height: 900 } }, 'Chromium'],
-  [webkit, {}, { ...proMax, viewport: proMax.screen }, 'WebKit · iPhone 16 Pro Max'],
+  [webkit, {}, { ...proMax, viewport: proMax.screen, deviceScaleFactor: 1.5 }, 'WebKit · iPhone 16 Pro Max'],
 ]
 
 for (const [engine, options, device, name] of launch) {
   const browser = await engine.launch(options)
   try {
     const context = await browser.newContext({ ...device, reducedMotion: 'reduce' })
+    if (device.hasTouch) await context.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }))
     const page = await context.newPage()
-    page.setDefaultTimeout(10000)
+    page.setDefaultTimeout(15000)
     const errors = []
     page.on('pageerror', error => errors.push(error.message))
     page.on('response', response => {
@@ -41,6 +46,7 @@ for (const [engine, options, device, name] of launch) {
     if (device.hasTouch) await page.addStyleTag({ content: '.play-stage { --game-safe-top: 62px; --game-safe-bottom: 34px }' })
     await page.locator('.world > canvas:not(.plaza-effects)').waitFor()
     await page.waitForFunction(() => document.querySelector('.plaza-art')?.naturalWidth > 0)
+    assert.equal(await page.locator('[data-bus]').count(), 34)
     assert.equal(await page.locator('[data-slot]').count(), 7)
     const fit = await page.evaluate(() => {
       const stage = document.querySelector('.play-stage').getBoundingClientRect()
@@ -59,10 +65,26 @@ for (const [engine, options, device, name] of launch) {
     assert.ok(Math.abs(fit.ratio - SCENE_FRAME.width / SCENE_FRAME.height) < .001)
     assert.equal(fit.headerTop, 0)
     assert.equal(fit.headerBottom, fit.statusTop)
-    assert.equal(fit.headerColor, 'rgb(23, 62, 77)')
-    if (device.hasTouch) assert.ok(fit.sideGap < 1)
+    assert.equal(fit.headerColor, 'rgb(16, 75, 81)')
+    if (device.hasTouch) {
+      assert.ok(fit.sideGap < 1)
+      const reducedHeight = await page.evaluate(() => {
+        const visible = innerHeight - 62
+        Object.defineProperty(visualViewport, 'height', { value: visible, configurable: true })
+        visualViewport.dispatchEvent(new Event('resize'))
+        const footer = document.querySelector('.game-foot').getBoundingClientRect().bottom
+        delete visualViewport.height
+        visualViewport.dispatchEvent(new Event('resize'))
+        return { footer, visible }
+      })
+      assert.ok(reducedHeight.footer <= reducedHeight.visible - 34)
+    }
     assert.deepEqual(new Set(await page.locator('.seat-tag').allTextContents()), new Set(['8', '16', '28']))
     assert.equal(await page.locator('.bay-lock').count(), 4)
+    await send(waiting.id)
+    assert.equal(await page.locator('.bay-seat-count').innerText(), String(waitingTraffic.parked[0].left))
+    await button('Zurück').click()
+    assert.equal(await page.locator('.bay-seat-count').count(), 0)
     await page.locator('.bay-lock').first().click()
     assert.equal(await button('Für 80 Münzen freischalten').isDisabled(), true)
     await button('Schließen').click()

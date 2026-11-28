@@ -147,6 +147,7 @@ function levelMap() {
 function gameScreen() {
   const district = DISTRICTS[round.level.district]
   const frameRatio = SCENE_FRAME.width / SCENE_FRAME.height
+  const parkTop = SCENE_FRAME.plazaTop / SCENE_FRAME.height * 100
   const parkHeight = SCENE_FRAME.plazaHeight / SCENE_FRAME.height * 100
   return '<main class="play-stage">' +
     '<header class="game-head">' + iconControl('game-levels', 'Levelübersicht', 'grid') +
@@ -155,7 +156,7 @@ function gameScreen() {
     '<div id="game-status" class="game-status"><span class="sr-only">Guthaben <b id="coin-balance"></b> Münzen</span>' +
     '<span class="sr-only bay-occupancy"></span><div class="passenger-progress"><strong><b id="boarded-number"></b><span> / ' +
     round.level.queue.length + '</span> eingestiegen</strong><div class="mini-progress" aria-hidden="true"><i></i></div></div></div>' +
-    '<section class="field" aria-label="3D-Busbahnhof" style="--field-ratio:' + frameRatio + ';--plaza-height:' + parkHeight + '%">' +
+    '<section class="field" aria-label="3D-Busbahnhof" style="--field-ratio:' + frameRatio + ';--plaza-top:' + parkTop + '%;--plaza-height:' + parkHeight + '%">' +
     '<div class="field-view">' +
     '<div id="world" class="world"></div><div class="field-legend"><span>Fahrgastring</span><span>Bahnsteige</span></div>' +
     '<div id="board" class="board" aria-label="Fahrzeuge und Stellplätze"><div id="vehicle-targets"></div><div id="bay-targets"></div></div></div></section>' +
@@ -163,6 +164,25 @@ function gameScreen() {
     '<div class="tools"><button data-action="undo" type="button" class="tool">' + icon('undo', 20) +
     '<span>Zurück</span></button></div></div></main>'
 }
+
+function fitGameToViewport() {
+  if (page !== 'game') return
+  const viewport = window.visualViewport
+  let height = window.innerHeight
+  if (viewport?.scale === 1 && viewport.height > 0) height = Math.min(height, viewport.height)
+  // Some installed iOS web apps report a layout height that includes the status bar twice.
+  if (navigator.standalone || matchMedia('(display-mode: standalone)').matches) {
+    const { width, height: deviceHeight } = window.screen
+    const portrait = matchMedia('(orientation: portrait)').matches
+    const screenHeight = portrait ? Math.max(width, deviceHeight) : Math.min(width, deviceHeight)
+    if (screenHeight > 0) height = Math.min(height, screenHeight)
+  }
+  document.querySelector('.play-stage')?.style.setProperty('--game-viewport-height', Math.floor(height) + 'px')
+}
+
+window.addEventListener('resize', fitGameToViewport)
+window.visualViewport?.addEventListener('resize', fitGameToViewport)
+window.addEventListener('pageshow', fitGameToViewport)
 
 function mount(nextPage) {
   if (page === 'game' && nextPage !== 'game') persistRound()
@@ -180,6 +200,8 @@ function mount(nextPage) {
     return
   }
   if (page === 'game') {
+    window.scrollTo(0, 0)
+    fitGameToViewport()
     updateGame()
     gameFrame = requestAnimationFrame(stepGame)
   }
@@ -230,7 +252,7 @@ function updateGame(vehiclesChanged = true) {
   const bays = document.querySelector('#bay-targets')
   state.parked.forEach((bus, index) => {
     const locked = index >= state.places
-    const stamp = locked ? 'locked' : bus ? bus.id + '/' + bus.left : 'free'
+    const stamp = locked ? 'locked' : bus ? bus.id + '/' + bus.left + '/' + bus.arriving : 'free'
     const old = bays.children[index]
     if (old?.dataset.stamp === stamp) return
     let html
@@ -242,11 +264,12 @@ function updateGame(vehiclesChanged = true) {
     } else {
       const item = level.buses[bus?.id]
       const color = COLORS[item?.color]
+      const available = bus ? bus.left + (bus.left === 1 ? ' Fahrgast fehlt' : ' Fahrgäste fehlen') : ''
       html = '<span class="slot-label' + (bus ? ' occupied' : '') + '" data-slot="' + index + '" aria-label="' +
-        (bus ? color.name + ' · ' + bus.left + ' von ' + item.seats + ' Sitzen frei' : 'Freier Stellplatz ' + (index + 1)) +
-        '" title="' + (bus ? bus.left + ' von ' + item.seats + ' Sitzen frei' : 'Frei') +
+        (bus ? color.name + ' · ' + available : 'Freier Stellplatz ' + (index + 1)) +
+        '" title="' + (bus ? available : 'Frei') +
         '" style="' + (color ? '--slot:' + color.light + ';--slot-bright:' + color.hex + ';--slot-ink:' + color.dark : '') + '">' +
-        (index + 1) + '</span>'
+        (index + 1) + (bus && !bus.arriving ? '<output class="seat-tag bay-seat-count" aria-hidden="true">' + bus.left + '</output>' : '') + '</span>'
     }
     if (old) old.outerHTML = html
     else bays.insertAdjacentHTML('beforeend', html)
@@ -272,7 +295,7 @@ function positionBoard(view, vehiclesChanged = true) {
     const back = (bus.length - 1) / 2
     const pos = view?.busBox(bus) || {
       x: 9 + (bus.x - step.x * back + .5) * 82 / level.width,
-      y: 51.5 + (bus.y - step.y * back + .5) * 45.5 / level.height,
+      y: 49 + (bus.y - step.y * back + .5) * 46.5 / level.height,
       width: (step.x ? bus.length : 1) * 78 / level.width,
       height: (step.y ? bus.length : 1) * 45 / level.height,
     }
@@ -285,21 +308,27 @@ function positionBoard(view, vehiclesChanged = true) {
     const index = +slot.dataset.slot
     const point = view?.slotPoint(index)
     const locked = slot.classList.contains('bay-lock')
-    if (point && locked) point.z -= .12
+    if (point && locked) point.z -= .07
     if (point && !locked) {
-      point.z += 1.34
-      point.x += .30
+      point.z += .99
+      point.x += .24
     }
-    const pos = point ? view.project(point) : { x: 53 + (index - (BAY_COUNT - 1) / 2) * 11.6, y: locked ? 39.3 : 45.3 }
+    const pos = point ? view.project(point) : { x: 53 + (index - (BAY_COUNT - 1) / 2) * 11.6, y: locked ? 38 : 43 }
     slot.style.left = toPercent(pos.x)
     slot.style.top = toPercent(pos.y)
     if (point && locked) {
       const label = view.slotPoint(index)
-      label.z += 1.34
-      label.x += .29
+      label.z += .99
+      label.x += .24
       const end = view.project(label)
       slot.style.setProperty('--tag-top', ((end.y - pos.y) * board.clientHeight / 100) + 'px')
       slot.style.setProperty('--tag-left', ((end.x - pos.x) * board.clientWidth / 100) + 'px')
+    }
+    if (point && slot.querySelector('.bay-seat-count')) {
+      const bus = level.buses[round.state.parked[index].id]
+      const counter = view.project(view.bayCounter(index, bus))
+      slot.style.setProperty('--seats-x', ((counter.x - pos.x) * board.clientWidth / 100) + 'px')
+      slot.style.setProperty('--seats-y', ((counter.y - pos.y) * board.clientHeight / 100) + 'px')
     }
   }
 }

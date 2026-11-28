@@ -3,7 +3,7 @@ import test from 'node:test'
 import { blockers, getLevel, LEVELS, onBoard, VEHICLES } from '../src/game.js'
 import { balance, buyPlace, defaults, nextLevel, placesFor, readData, writeData } from '../src/storage.js'
 import { copyTraffic, createTraffic, dispatch, freeBay, loadTraffic, serializeTraffic, settleTraffic, tickTraffic, trafficHint } from '../src/traffic.js'
-import { BAY_COUNT, BAY_Z, BOARDING_SPEED, boardingPath, canBoard, enteringPath, ringPosition, toPlate, walkAt } from '../src/walkway.js'
+import { BAY_COUNT, BAY_DOOR_Z, BOARDING_SPEED, boardingPath, canBoard, enteringPath, ringPosition, toPlate, walkAt } from '../src/walkway.js'
 
 test('all 20 expanded levels can be won with three spaces while people circulate and refill from both sides', () => {
   assert.equal(LEVELS.length, 20)
@@ -19,6 +19,8 @@ test('all 20 expanded levels can be won with three spaces while people circulate
     previousTotal = level.queue.length
     for (const bus of level.buses) assert.equal(bus.seats, VEHICLES[bus.type].seats)
     const state = createTraffic(level)
+    assert.ok(level.buses.length >= 34)
+    assert.ok(level.buses.filter(bus => blockers(level, state, bus).length).length / level.count >= .70)
     const next = [...state.next]
     assert.equal(state.places, 3)
     assert.ok(onBoard(state, level.buses.at(-1).id))
@@ -171,13 +173,15 @@ test('an unopened old puzzle starts with the new colours while an active round r
   const level = getLevel(1, 2)
   const state = createTraffic(level)
   saved.profiles[0].run = { id: 1, layout: 2, traffic: serializeTraffic(state) }
-  dispatch(level, state, 0)
-  settleTraffic(level, state)
-  saved.profiles[1].run = { id: 1, layout: 2, traffic: serializeTraffic(state) }
+  const previous = getLevel(1, 3)
+  const active = createTraffic(previous)
+  dispatch(previous, active, 0)
+  settleTraffic(previous, active)
+  saved.profiles[1].run = { id: 1, layout: 3, traffic: serializeTraffic(active) }
   const restored = readData({ getItem: () => JSON.stringify(saved) })
   assert.equal(restored.profiles[0].run.layout, getLevel(1).layout)
-  assert.equal(restored.profiles[1].run.layout, 2)
-  assert.equal(restored.profiles[1].run.traffic.boarded, state.boarded)
+  assert.equal(restored.profiles[1].run.layout, 3)
+  assert.equal(restored.profiles[1].run.traffic.boarded, active.boarded)
 })
 
 
@@ -196,7 +200,7 @@ test('six-bay saves retain active boarding when the seventh bay is added', () =>
   assert.equal(saved.parked.length, BAY_COUNT)
   assert.equal(saved.places, 6)
   assert.equal(saved.parked[slot].reserved, 2)
-  assert.equal(saved.boarding[0].path.points.at(-1).z, BAY_Z + .03)
+  assert.equal(saved.boarding[0].path.points.at(-1).z, BAY_DOOR_Z)
   tickTraffic(level, saved, 25)
   assert.equal(saved.boarded, 2)
 })

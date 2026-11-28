@@ -2,15 +2,15 @@ export const RING_SPEED = .86
 export const FEEDER_SPEED = 1.70
 export const BOARDING_SPEED = 1.85
 export const ROUTE_VERSION = 3
-// The park and its paths keep their original top edge when the court becomes shorter.
-export const SCENE_FRAME = { width: 12.24, height: 20.34, top: 10.81, plazaHeight: 6.665446, cameraY: 24, cameraZ: 17.4, centerZ: 1.47 }
+export const SCENE_FRAME = { width: 12.24, height: 20.58, top: 11.40, plazaTop: .59, plazaHeight: 6.665446, cameraY: 24, cameraZ: 17.4, centerZ: 1.47 }
 export const TERMINAL = { z: -7.10 }
 export const RING_ROWS = 28
 export const RING_SIZE = RING_ROWS * 4
 export const INLET_VISIBLE = 45
 export const CROWD_LIMIT = RING_SIZE + INLET_VISIBLE * 2
 export const BAY_COUNT = 7
-export const BAY_Z = -1.67
+export const BAY_Z = -2.02
+export const BAY_DOOR_Z = -1.64
 export const BAY_ANGLE = .24
 
 const samplesPerLap = 192
@@ -18,6 +18,7 @@ const tau = Math.PI * 2
 const center = { u: .493, v: .531 }
 const tilt = Math.atan2(SCENE_FRAME.cameraZ - SCENE_FRAME.centerZ, SCENE_FRAME.cameraY)
 const ground = .11
+const plateTop = SCENE_FRAME.top - SCENE_FRAME.plazaTop
 
 // Radial limits of the asphalt in the Blumenpark image, clockwise from the lower exit.
 const inner = [.57,.57,.57,.58,.59,.60,.61,.61,.63,.64,.65,.67,.69,.70,.71,.71,
@@ -30,14 +31,14 @@ export const bayX = slot => (slot - (BAY_COUNT - 1) / 2) * 1.47 + .18
 function fromPlate(u, v) {
   return {
     x: (u - .5) * SCENE_FRAME.width,
-    z: SCENE_FRAME.centerZ + (v * SCENE_FRAME.plazaHeight - SCENE_FRAME.top + ground * Math.sin(tilt)) / Math.cos(tilt),
+    z: SCENE_FRAME.centerZ + (v * SCENE_FRAME.plazaHeight - plateTop + ground * Math.sin(tilt)) / Math.cos(tilt),
   }
 }
 
 export function toPlate({ x, z }) {
   return {
     u: x / SCENE_FRAME.width + .5,
-    v: (SCENE_FRAME.top + (z - SCENE_FRAME.centerZ) * Math.cos(tilt) - ground * Math.sin(tilt)) / SCENE_FRAME.plazaHeight,
+    v: (plateTop + (z - SCENE_FRAME.centerZ) * Math.cos(tilt) - ground * Math.sin(tilt)) / SCENE_FRAME.plazaHeight,
   }
 }
 
@@ -118,7 +119,7 @@ export function canBoard(point) {
 }
 
 export function boardingPath(from, slot) {
-  const door = { x: bayX(slot) - .48, z: BAY_Z + .03 }
+  const door = { x: bayX(slot) - .48, z: BAY_DOOR_Z }
   const walkway = -3.45
   const exitX = Math.max(-1.74, Math.min(1.74, from.x))
   const start = from.z < walkway && !canBoard(from)

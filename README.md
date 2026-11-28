@@ -1,6 +1,6 @@
 # Haltestelle Hui!
 
-Haltestelle Hui! ist ein eigenständiges 3D-Bus-Puzzle auf Deutsch. Es hat 20 Level mit 188 bis 664 Fahrgästen in vier Vierteln und drei benennbare Familienprofile. Nach dem ersten Laden funktioniert es offline. Alle Level und Hilfen sind ohne Werbung oder In-App-Käufe verfügbar.
+Haltestelle Hui! ist ein eigenständiges 3D-Bus-Puzzle auf Deutsch. Es hat 20 Level mit 34 bis 53 Fahrzeugen und 584 bis 912 Fahrgästen in vier Vierteln sowie drei benennbare Familienprofile. Nach dem ersten Laden funktioniert es offline. Alle Level und Hilfen sind ohne Werbung oder In-App-Käufe verfügbar.
 
 ## Auf dem iPhone
 
@@ -13,9 +13,9 @@ Spielstände und Einstellungen bleiben im jeweiligen Browser beziehungsweise in 
 ## So geht’s
 
 - Ein Fahrzeug fährt in Richtung seines Dachpfeils, wenn der Weg frei ist. Kleinwagen haben 8, Kleinbusse 16 und Stadtbusse 28 Plätze.
-- Die ersten Level haben sechs Farben, spätere bis zu elf. Schicke zuerst Fahrzeuge für Gruppen, die bereits groß genug sind. Sonst können alle Stellplätze belegt sein, während die passenden Fahrgäste noch in den seitlichen Warteschlangen stehen.
+- Die ersten Level haben acht Farben, spätere bis zu elf. Schicke zuerst Fahrzeuge für Gruppen, die bereits groß genug sind. Sonst können alle Stellplätze belegt sein, während die passenden Fahrgäste noch in den seitlichen Warteschlangen stehen.
 - Alle Fahrgäste auf dem unteren Abschnitt des Rundlaufs können zu einem Fahrzeug ihrer Farbe abbiegen, sobald ein Sitz frei ist. Beim Einsteigen und Nachrücken von beiden Seiten gehen sie zügiger als auf dem Rundweg.
-- Ein volles Fahrzeug fährt los und gibt seinen Stellplatz frei. Die Nummer eines belegten Stellplatzes übernimmt die Fahrzeugfarbe. Seine Beschriftung nennt die freien Sitze.
+- Ein volles Fahrzeug fährt los und gibt seinen Stellplatz frei. Die Nummer eines belegten Stellplatzes übernimmt die Fahrzeugfarbe. Eine kleine Zahl am Fahrzeug zeigt, wie viele Fahrgäste noch fehlen.
 - Jedes Profil startet mit drei Stellplätzen. Ein erstmals gelöstes Level bringt 40 Münzen. Über **Pause → Stellplätze** oder einen gesperrten Stellplatz kannst du vier weitere Plätze für 80, 140, 220 und 320 Münzen freischalten. Bereits gelöste Level zählen beim Update mit.
 - Sind alle Stellplätze blockiert, hilft **Zurück**. **Pause → Tipp** markiert einen sinnvollen Zug. Es gibt kein Zeitlimit.
 
@@ -42,6 +42,17 @@ Der Offline-Modus ist im Produktions-Build aktiv. Für die Browserprüfungen bei
 ### Blumenpark-Kulisse und Spielfiguren
 
 Die Kulisse liegt als [blumenpark.webp](public/art/blumenpark.webp) vor. Sie wurde mit ImageGen im eingebauten Modus aus der mitgelieferten Haltestelle-Hui-Gestaltung abgeleitet.
+
+Für die zweite Vorlage kamen der [Pavillon](public/art/blumenpark-pavillon.webp) und die [Blütenranke](public/art/bluetenranke.webp) mit dem eingebauten ImageGen-Modus hinzu.
+
+<details>
+<summary>ImageGen-Prompts für Pavillon und Blütenranke</summary>
+
+> Use case: stylized-concept. Create a shallow panoramic background plate for the top of the Blumenpark scene in the user's own 3D puzzle, borrowing the gazebo and blue sky from the top of the park in the reference. Wide horizontal composition, about 4:1, favor the top two thirds. Center a small toy-model cream stone pavilion with a teal glass dome, about one sixth of the image width, behind a sunny pink-paver garden terrace with low lime green hedges and vivid pink flowering trees at both ends. Distant rounded green garden treetops against vivid cyan, very small soft clouds. Match the reference's saturated miniature 3D toy materials and daylight. Composition ends at the front of the background terrace just behind the main park, able to blend along the bottom with the companion pink stone floor and blossoms. No roundabout, fountain, foreground benches, people, vehicles, labels, letters, UI or framing. Edge to edge art.
+
+> Use case: stylized-concept. Create one game UI corner flourish on a genuinely transparent background. Use the pink blossom and olive-gold vine motifs in the four corners of the user's reference game rendering. Single compact cluster that fits the upper-left corner of a rounded dark teal plaque. Small slender curling vine, tapered shiny olive and bright green leaves, exactly one prominent five-petal pink and cream flower, a tiny pink bud. Follow an L-shaped border curve, leaves toward right and down, softly sculpted 3D toy material with subtle gold rim, crisp small silhouette readable around 48 pixels, daylight. Isolated and centered within the asset with enough transparent margins. No plaque, panels, shadows outside the contour, text, additional clusters, colored background, monograms or borders.
+
+</details>
 
 <details>
 <summary>ImageGen-Prompts</summary>

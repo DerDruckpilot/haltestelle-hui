@@ -3,7 +3,7 @@ import {
 } from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { COLORS } from './game.js'
+import { COLORS, VEHICLES } from './game.js'
 
 const vehicleForms = new Map()
 const paint = new Map()
@@ -34,22 +34,23 @@ function vehicleMaterial(name, index) {
   return material
 }
 
-function modelParts() {
+function modelParts(unit = { x: 1, y: 1, z: 1 }) {
   const pieces = new Map()
   const add = (name, mesh, x, y, z) => {
-    mesh.translate(x, y, z)
+    mesh.translate(x * unit.x, y * unit.y, z * unit.z)
     if (!pieces.has(name)) pieces.set(name, [])
     pieces.get(name).push(mesh.index ? mesh.toNonIndexed() : mesh)
     if (mesh.index) mesh.dispose()
   }
-  const box = (name, w, h, d, x, y, z, radius, tilt = 0) => {
-    const mesh = new RoundedBoxGeometry(w, h, d, radius < .032 ? 1 : 2, radius)
+  const box = (name, w, h, d, x, y, z, radius, tilt = 0, roll = 0) => {
+    const mesh = new RoundedBoxGeometry(w * unit.x, h * unit.y, d * unit.z, radius < .032 ? 1 : 2, radius * unit.x)
     if (tilt) mesh.rotateX(tilt)
+    if (roll) mesh.rotateZ(roll)
     add(name, mesh, x, y, z)
   }
   const bulb = (name, x, y, z, sx, sy, sz) => {
     const shape = new SphereGeometry(1, 9, 7)
-    shape.scale(sx, sy, sz)
+    shape.scale(sx * unit.x, sy * unit.y, sz * Math.min(unit.z, unit.x * 1.15))
     add(name, shape, x, y, z)
   }
   const pack = () => [...pieces].map(([name, collection]) => {
@@ -62,7 +63,10 @@ function modelParts() {
 
 function vehicleForm(type) {
   if (vehicleForms.has(type)) return vehicleForms.get(type)
-  const { box, bulb, add, pack } = modelParts()
+  const { length, width, height } = VEHICLES[type]
+  // Build each solid in physical dimensions before beveling it. A long bus
+  // has a longer body, while its wheels and the curvature of its edges stay round.
+  const { box, bulb, add, pack } = modelParts({ x: width, y: height, z: length })
   const car = type === 'car'
   const bus = type === 'bus'
   const roofDepth = car ? .53 : bus ? .91 : .76
@@ -88,9 +92,7 @@ function vehicleForm(type) {
   box('glass', .67, .156, .047, 0, .758, back + .020, .028, -.10)
   // Fine wipers, body seals and sliding-door rails are visible on the parking-angle models.
   for (const sign of [-1, 1]) {
-    const points = new RoundedBoxGeometry(.245, .016, .022, 1, .008)
-    points.rotateZ(sign * .12)
-    add('seal', points, sign * .14, windshieldY - .068, front - .057)
+    box('seal', .245, .016, .022, sign * .14, windshieldY - .068, front - .038, .008, 0, sign * .12)
   }
   const panes = bus ? 5 : car ? 2 : 3
   for (const x of [-.459, .459]) {
@@ -108,6 +110,7 @@ function vehicleForm(type) {
     if (!car) {
       box('seal', .012, .236, .010, sign * .501, .480, doorZ + .187, .006)
       box('chrome', .015, .016, bus ? .146 : .284, sign * .504, .547, doorZ + .171, .007)
+      box('roof', .018, .035, .83, sign * .495, .591, -.005, .008)
     }
     box('lip', .029, .040, .73, x * 1.077, .403, .018, .012)
     box('roof', .026, .014, .67, x * 1.078, .449, .031, .006)
@@ -136,23 +139,17 @@ function vehicleForm(type) {
     box('body', .092, .090, .092, side * .538, .742, front - .02, .033)
     box('chrome', .063, .055, .015, side * .545, .752, front + .029, .013)
     for (const axle of [-.317, .324]) {
-      const wheel = new CylinderGeometry(.196, .196, .127, 17)
-      wheel.scale(1, 1, .56)
+      const radius = width * (car ? .146 : .165)
+      const wheel = new CylinderGeometry(radius, radius, width * .127, 14)
       wheel.rotateZ(Math.PI / 2)
       add('rubber', wheel, side * .444, .218, axle)
-      const wall = new CylinderGeometry(.159, .159, .026, 15)
-      wall.scale(1, 1, .57)
+      const wall = new CylinderGeometry(radius * .77, radius * .77, width * .026, 14)
       wall.rotateZ(Math.PI / 2)
       add('tireWall', wall, side * .508, .218, axle)
-      const hub = new CylinderGeometry(.103, .103, .024, 14)
-      hub.scale(1, 1, .55)
+      const hub = new CylinderGeometry(radius * .53, radius * .53, width * .024, 12)
       hub.rotateZ(Math.PI / 2)
       add('hub', hub, side * .527, .216, axle)
-      for (let spoke = 0; spoke < 5; spoke++) {
-        const angle = spoke * Math.PI * 2 / 5
-        bulb('seal', side * .539, .217 + Math.cos(angle) * .073, axle + Math.sin(angle) * .040, .010, .018, .010)
-      }
-      bulb('chrome', side * .543, .216, axle, .012, .032, .020)
+      bulb('seal', side * .544, .216, axle, .018, radius * .29 / height, radius * .29 / (width * 1.15))
     }
   }
   if (bus) {
@@ -170,9 +167,9 @@ function vehicleForm(type) {
   return result
 }
 
-export function toyVehicle(type, color, width, length, height) {
+export function toyVehicle(type, color, scale) {
   const root = new Group()
-  root.scale.set(width, height, length)
+  root.scale.setScalar(scale)
   for (const [name, shape] of vehicleForm(type)) {
     root.add(new Mesh(shape, vehicleMaterial(name, color)))
   }

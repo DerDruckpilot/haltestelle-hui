@@ -60,7 +60,7 @@ export const VEHICLES = {
   bus: { name: 'Stadtbus', seats: 28, cells: 3, length: 2.87, width: .90, height: .72 },
 }
 
-export const CURRENT_LAYOUT = 3
+export const CURRENT_LAYOUT = 4
 const expandedPlans = [
   [11, 7, 8, 3, 5, 1], [16, 8, 9, 4, 5, 2], [20, 9, 9, 4, 5, 2],
   [21, 9, 9, 4, 5, 2], [22, 9, 9, 5, 4, 2],
@@ -79,7 +79,11 @@ function describeLevel([name, count, width, height, colors, slots, batch], index
 const originalLevels = originalPlans.map((plan, i) => describeLevel(plan, i, 1))
 const expandedLevels = expandedPlans.map((plan, i) => describeLevel([originalPlans[i][0], ...plan], i, 2))
 const colorsByLevel = [6, 6, 7, 7, 7, 8, 8, 8, 8, 9, 9, 9, 9, 10, 10, 10, 10, 11, 11, 11]
-export const LEVELS = expandedLevels.map((level, i) => ({ ...level, colors: colorsByLevel[i], layout: CURRENT_LAYOUT }))
+const challengeLevels = expandedLevels.map((level, i) => ({ ...level, colors: colorsByLevel[i], layout: 3 }))
+export const LEVELS = challengeLevels.map((level, i) => ({ ...level,
+  count: 34 + i, width: i < 11 ? 14 : 15, height: i < 5 ? 14 : i < 14 ? 15 : 16,
+  colors: Math.max(8, level.colors), layout: CURRENT_LAYOUT,
+}))
 
 function vehicleOrder(level) {
   const typePattern = ['van', 'car', 'bus', 'van', 'car', 'van', 'bus', 'bus', 'van', 'car']
@@ -141,6 +145,8 @@ function buildParkingLot(level, random, types) {
     const ordered = []
     const occupied = new Set()
     const waitingRoutes = new Set()
+    const dense = level.layout === CURRENT_LAYOUT
+    const pockets = [[.19, .19], [.51, .26], [.82, .17], [.24, .52], [.68, .53], [.17, .83], [.57, .81], [.84, .84]]
     for (let index = level.count - 1; index >= 0; index--) {
       const long = types ? VEHICLES[types[index]].cells === 3
         : targetLong > 0 && (index * targetLong % level.count) + targetLong >= level.count
@@ -150,8 +156,12 @@ function buildParkingLot(level, random, types) {
         if (candidate.cells.some(cell => occupied.has(cell)) || candidate.travel.some(cell => occupied.has(cell))) continue
         const blocks = candidate.cells.filter(cell => waitingRoutes.has(cell)).length
         const middle = Math.min(candidate.x, candidate.y, level.width - 1 - candidate.x, level.height - 1 - candidate.y)
-        const pressure = types ? .18 + level.id / 15 : .5 + level.id / 16
-        const score = 4 * random() + blocks * pressure + middle * .15 + candidate.travel.length * .10
+        const pressure = dense ? 1.6 + level.id / 18 : types ? .18 + level.id / 15 : .5 + level.id / 16
+        const dx = DIRECTIONS[candidate.direction].x * (candidate.length - 1) / 2
+        const dy = DIRECTIONS[candidate.direction].y * (candidate.length - 1) / 2
+        const cluster = dense ? Math.min(...pockets.map(([x, y]) =>
+          Math.hypot((candidate.x - dx) / (level.width - 1) - x, (candidate.y - dy) / (level.height - 1) - y))) : 0
+        const score = 4 * random() + blocks * pressure + middle * .15 + candidate.travel.length * .10 - cluster * 10
         if (score > high) {
           high = score
           choice = candidate
@@ -174,12 +184,18 @@ function challengePuzzle(level) {
   let delayed
   let random
   for (let attempt = 0; attempt < 90; attempt++) {
-    random = randomWith(16414 + level.id * 53271 + attempt * 8191)
+    random = randomWith(16414 + level.id * 53271 + attempt * 8191 + (level.layout === CURRENT_LAYOUT ? 27001 : 0))
     parking = buildParkingLot(level, random, types)
     const across = parking.filter(bus => DIRECTIONS[bus.direction].x).length
     if (Math.min(across, parking.length - across) < 3) continue
+    if (level.layout === CURRENT_LAYOUT) {
+      const sections = new Set(parking.map(({ x, y }) => Math.floor(y * 3 / level.height) * 3 + Math.floor(x * 3 / level.width)))
+      if ([0, 2, 6, 8].some(section => !sections.has(section))) continue
+    }
     const occupied = new Set(parking.flatMap(bus => bus.cells))
-    delayed = parking.flatMap((bus, id) => id >= 5 && !bus.travel.some(cell => occupied.has(cell)) ? [id] : []).slice(-3)
+    const exits = parking.flatMap((bus, id) => !bus.travel.some(cell => occupied.has(cell)) ? [id] : [])
+    if (level.layout === CURRENT_LAYOUT && exits.length > Math.max(8, Math.ceil(level.count * .26) - Math.floor(level.id / 7))) continue
+    delayed = exits.filter(id => id >= 5).slice(-3)
     const delayedSeats = delayed.reduce((sum, id) => sum + VEHICLES[types[id]].seats, 0)
     if (delayed.length === 3 && total - delayedSeats >= RING_SIZE) break
     delayed = null
@@ -217,7 +233,7 @@ function challengePuzzle(level) {
 }
 
 function makePuzzle(level) {
-  if (level.layout === CURRENT_LAYOUT) return challengePuzzle(level)
+  if (level.layout >= 3) return challengePuzzle(level)
   const expanded = level.layout === 2
   const types = expanded ? vehicleOrder(level) : null
   const random = randomWith(7313 + level.id * 53271 + (expanded ? 9101 : 0))
@@ -259,7 +275,7 @@ function makePuzzle(level) {
 
 const puzzles = new Map()
 export function getLevel(id, layout = CURRENT_LAYOUT) {
-  const metadata = (layout === 1 ? originalLevels : layout === 2 ? expandedLevels : LEVELS)[id - 1]
+  const metadata = (layout === 1 ? originalLevels : layout === 2 ? expandedLevels : layout === 3 ? challengeLevels : LEVELS)[id - 1]
   if (!metadata) throw new RangeError('Unbekanntes Level')
   const key = metadata.layout + ':' + id
   if (!puzzles.has(key)) puzzles.set(key, makePuzzle(metadata))
