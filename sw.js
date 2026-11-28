@@ -1,0 +1,46 @@
+const prefix = 'haltestelle-hui:' + new URL(self.registration.scope).pathname + ':'
+const cacheName = prefix + 'c10126701aca7c24'
+const assets = ["./","./index.html","./assets/index-eOmygVaO.js","./assets/world-DcXKXLEH.js","./assets/index-ZFNWhHYL.css","./art/blumenpark.webp","./fonts/BRICOLAGE-GROTESQUE-LICENSE.txt","./fonts/NUNITO-LICENSE.txt","./fonts/body.woff2","./fonts/display.woff2","./icons/hui-180.png","./icons/hui-192.png","./icons/hui-512.png","./icons/hui-maskable.png","./manifest.webmanifest","./models/KENNEY-LICENSE.txt","./models/Textures/texture-a.png","./models/Textures/texture-b.png","./models/city-bus.glb","./models/city-car.glb","./models/minibus.glb","./models/passenger-a.glb","./models/passenger-b.glb"]
+let legacyCache
+
+self.addEventListener('install', event => {
+  event.waitUntil((async () => {
+    const cache = await caches.open(cacheName)
+    await cache.addAll(assets.map(path => new Request(new URL(path, self.registration.scope), { cache: 'reload' })))
+    await self.skipWaiting()
+  })())
+})
+
+self.addEventListener('activate', event => {
+  event.waitUntil((async () => {
+    const previous = (await caches.keys()).filter(name => name.startsWith(prefix) && name !== cacheName)
+    // Keep the previous bundle available to tabs that were open during the update.
+    legacyCache = previous.at(-1)
+    await Promise.all(previous.slice(0, -1).map(name => caches.delete(name)))
+    await self.clients.claim()
+  })())
+})
+
+self.addEventListener('fetch', event => {
+  const { request } = event
+  if (request.method !== 'GET' || !request.url.startsWith(self.registration.scope)) return
+  event.respondWith((async () => {
+    const cache = await caches.open(cacheName)
+    if (request.mode === 'navigate') {
+      const shell = await cache.match(new URL('./index.html', self.registration.scope))
+      return shell || fetch(request)
+    }
+    // The static build is identical for module requests with or without an Origin header.
+    const match = { ignoreVary: true }
+    const saved = await cache.match(request, match)
+    if (saved) return saved
+    if (request.url.startsWith(new URL('./assets/', self.registration.scope).href)) {
+      legacyCache ??= (await caches.keys()).find(name => name.startsWith(prefix) && name !== cacheName)
+      if (legacyCache) {
+        const olderAsset = await (await caches.open(legacyCache)).match(request, match)
+        if (olderAsset) return olderAsset
+      }
+    }
+    return fetch(request)
+  })())
+})

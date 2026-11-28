@@ -1,0 +1,18 @@
+{
+  "id": "./",
+  "name": "Haltestelle Hui!",
+  "short_name": "Hui!",
+  "description": "Ein buntes 3D-Bus-Puzzle für die ganze Familie",
+  "lang": "de",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#d9f1e9",
+  "background_color": "#d9f1e9",
+  "icons": [
+    { "src": "./icons/hui-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/hui-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/hui-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
