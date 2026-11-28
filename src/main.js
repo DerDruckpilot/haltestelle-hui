@@ -151,6 +151,8 @@ function stars(score, size = 17) {
     [1, 2, 3].map(i => icon('star', size, i <= score ? 'filled-star' : 'empty-star')).join('') + '</span>'
 }
 
+const themeArtUrl = district => new URL(import.meta.env.BASE_URL + districtArt(district), document.baseURI).href
+
 function home() {
   const player = profile()
   const count = cleared(player)
@@ -189,7 +191,7 @@ function levelMap() {
         (score ? stars(score, 13) : '<span class="level-card-state">' + icon(locked ? 'lock' : 'play', 15) + ' ' + status + '</span>') + '</button>'
     }).join('')
     return '<section class="district" style="--district:' + district.color + ';--district-ink:' + district.ink +
-      ';--district-scene:url(' + import.meta.env.BASE_URL + districtArt(district) + ')"><h2>' +
+      ';--district-scene:url(' + themeArtUrl(district) + ')"><h2>' +
       '<span>' + icon(district.icon, 23) + '</span>' + district.name + '</h2><div class="level-grid">' + cards + '</div></section>'
   }).join('')
   return header() + '<main class="level-stage">' + control('home', 'Hauptmenü', 'left', 'quiet') +
@@ -254,7 +256,7 @@ function mount(nextPage) {
   if (district) {
     app.dataset.theme = district.art
     for (const key of ['base', 'control', 'rim', 'road', 'color', 'ink', 'grade']) app.style.setProperty('--theme-' + key, district[key])
-    app.style.setProperty('--theme-scene', 'url(' + import.meta.env.BASE_URL + districtArt(district) + ')')
+    app.style.setProperty('--theme-scene', 'url(' + themeArtUrl(district) + ')')
   } else {
     delete app.dataset.theme
     app.removeAttribute('style')

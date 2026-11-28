@@ -802,7 +802,7 @@ export class World {
       host.prepend(this.plaza)
       const verge = document.createElement('div')
       verge.className = 'plaza-verge'
-      const scenery = root + districtArt(district)
+      const scenery = new URL(root + districtArt(district), document.baseURI).href
       verge.style.backgroundImage = 'url("' + scenery + '")'
       host.prepend(verge)
       const horizon = document.createElement('img')
