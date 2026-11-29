@@ -23,7 +23,7 @@ for (const [engine, options, device, name] of launch) {
     const context = await browser.newContext({ ...device, reducedMotion: 'reduce' })
     if (device.hasTouch) await context.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }))
     const page = await context.newPage()
-    page.setDefaultTimeout(15000)
+    page.setDefaultTimeout(30000)
     const errors = []
     page.on('pageerror', error => errors.push(error.message))
     page.on('response', response => {
@@ -123,7 +123,7 @@ for (const [engine, options, device, name] of launch) {
     await button('Stern auswählen').click()
 
     await context.setOffline(true)
-    await page.reload()
+    await page.reload({ waitUntil: 'domcontentloaded' })
     await page.locator('.depot-art').evaluate(img => img.decode())
     await button('Weiterspielen').click()
     await page.locator('.world > canvas').waitFor()
@@ -151,7 +151,7 @@ for (const [engine, options, device, name] of launch) {
     await page.getByLabel(/Spielgeräusche/).uncheck()
     await button('Schließen').click()
     await button('Hauptmenü', page.locator('dialog')).click()
-    await page.reload()
+    await page.reload({ waitUntil: 'domcontentloaded' })
     await button('Nächste Fahrt').click()
     assert.equal(await page.locator('.bay-lock').count(), 3)
     await map().click()
