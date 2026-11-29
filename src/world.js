@@ -3,7 +3,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { COLORS, COLOR_GLYPHS, DIRECTIONS, DISTRICTS, MYSTERY_COLOR, MYSTERY_INK, mysteryHidden, onBoard, VEHICLES } from './game.js'
 import { COURSE_PALETTES, districtCenter } from './districts.js'
-import { finish, reflection } from './finishes.js'
+import { finish } from './finishes.js'
 export { loadFinishes } from './finishes.js'
 import { toyVehicle } from './miniatures.js'
 import { Crowd } from './crowd.js'
@@ -151,8 +151,6 @@ function cone(parent, x, z, y = 0) {
 
 function sceneFor(district) {
   const scene = new T.Scene()
-  scene.environment = reflection()
-  scene.environmentIntensity = .63
   const sky = ['#fff4d9', '#fff1db', '#eef6ff', '#d2d5ff', '#d5edff', '#ffe8bf', '#ffe1bc', '#d9faff']
   scene.add(new T.HemisphereLight(sky[district], '#8b9aac', 1.34))
   const sunshine = new T.DirectionalLight(sky[district], 2.17)
@@ -170,7 +168,7 @@ function texturedSurface(kind, color) {
   const map = finish(kind)
   const material = new T.MeshStandardMaterial({
     color, map, bumpMap: kind === 'paving' ? map : null, bumpScale: .034,
-    roughness: kind === 'asphalt' ? .94 : .78, envMapIntensity: .26,
+    roughness: kind === 'asphalt' ? .94 : .78,
   })
   materials.set(key, material)
   return material
@@ -491,6 +489,15 @@ function travelProgress(time) {
   return (time - ramp / 2) / (1 - ramp)
 }
 
+let gameRenderer
+function sharedRenderer() {
+  if (gameRenderer) return gameRenderer
+  gameRenderer = new T.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' })
+  gameRenderer.toneMapping = T.NeutralToneMapping
+  gameRenderer.domElement.setAttribute('aria-hidden', 'true')
+  return gameRenderer
+}
+
 export class World {
   constructor(host, { level, state, reduceMotion = false, showSymbols = true, onFrame, clockRate = () => 1 }) {
     this.host = host
@@ -500,20 +507,21 @@ export class World {
     this.onFrame = onFrame
     this.clockRate = clockRate
     this.scene = sceneFor(level.district)
-    this.renderer = new T.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' })
-    this.renderer.toneMapping = T.NeutralToneMapping
-    this.renderer.toneMappingExposure = 1.0
-    this.renderer.domElement.setAttribute('aria-hidden', 'true')
+    this.renderer = sharedRenderer()
+    this.contextLost = this.renderer.getContext().isContextLost()
+    host.classList.toggle('graphics-lost', this.contextLost)
+    this.graphicsEvents = new AbortController()
+    const graphicsEvent = { signal: this.graphicsEvents.signal }
     this.renderer.domElement.addEventListener('webglcontextlost', event => {
       event.preventDefault()
       this.host.classList.add('graphics-lost')
       this.contextLost = true
-    })
+    }, graphicsEvent)
     this.renderer.domElement.addEventListener('webglcontextrestored', () => {
       this.host.classList.remove('graphics-lost')
       this.contextLost = false
       this.render()
-    })
+    }, graphicsEvent)
     host.append(this.renderer.domElement)
     this.camera = new T.OrthographicCamera(-1, 1, 1, -1, .1, 90)
     this.camera.position.set(0, SCENE_FRAME.cameraY, SCENE_FRAME.cameraZ)
@@ -791,6 +799,7 @@ export class World {
   destroy() {
     this.disposed = true
     cancelAnimationFrame(this.drawFrame)
+    this.graphicsEvents.abort()
     this.crowd?.destroy()
     this.observer.disconnect()
     this.scene.traverse(object => {
@@ -800,8 +809,7 @@ export class World {
         object.material.dispose()
       }
     })
-    this.renderer.dispose()
-    this.renderer.forceContextLoss()
+    this.renderer.renderLists.dispose()
     this.renderer.domElement.remove()
     this.centerTexture?.dispose()
     this.centerpiece?.material.dispose()
