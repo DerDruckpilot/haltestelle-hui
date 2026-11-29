@@ -2,15 +2,16 @@ import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { COLORS, COLOR_GLYPHS, DIRECTIONS, DISTRICTS, MYSTERY_COLOR, MYSTERY_INK, mysteryHidden, onBoard, VEHICLES } from './game.js'
-import { COURSE_PALETTES, STATION_PALETTES, districtCenter } from './districts.js'
+import { COURSE_PALETTES, STATION_PALETTES } from './districts.js'
 import { finish } from './finishes.js'
 export { loadFinishes } from './finishes.js'
 import { toyVehicle } from './miniatures.js'
 import { Crowd } from './crowd.js'
 import { PlazaEffects } from './plaza-effects.js'
+import { behindForeground, foregroundMask } from './foreground.js'
+import { VehicleBatch } from './vehicle-batch.js'
 import { APRON_EDGE, BAY_ANGLE, BAY_COUNT, BAY_Z, DRIVE_LANE_Z, LOT_FRONT, LOT_REAR, LOT_SIDE_X, LOT_Z, SCENE_FRAME, TERMINAL, bayX, feederWalk, lotGrid, ringBoundary, walkAt } from './walkway.js'
 
-const root = import.meta.env.BASE_URL
 const materials = new Map()
 const shapes = new Map()
 
@@ -294,6 +295,12 @@ function dockLantern(group, x, z) {
   ball(group, .060, metal, x, 1.60, z)
 }
 
+const pathInks = new Map()
+function pathInk(material) {
+  if (!pathInks.has(material)) pathInks.set(material, behindForeground(material.clone()))
+  return pathInks.get(material)
+}
+
 function makeRoundabout(group, id, theme) {
   const [ground, track, island, trim] = COURSE_PALETTES[id]
   const pavement = texturedSurface('asphalt', track)
@@ -301,10 +308,10 @@ function makeRoundabout(group, id, theme) {
   const edging = texturedSurface('paving', new T.Color(trim).lerp(new T.Color(ground), .41).getStyle())
   const darkEdge = new T.Color(track).multiplyScalar(.46).getStyle()
   for (const side of [0, 1]) {
-    path(group, id, side, 1.43, darkEdge, .022)
-    path(group, id, side, 1.39, edging, .035)
-    path(group, id, side, 1.29, stone, .044)
-    path(group, id, side, 1.07, pavement, .050)
+    path(group, id, side, 1.43, pathInk(paint(darkEdge)), .022)
+    path(group, id, side, 1.39, pathInk(edging), .035)
+    path(group, id, side, 1.29, pathInk(stone), .044)
+    path(group, id, side, 1.07, pathInk(pavement), .050)
   }
   shadow(group, .12, TERMINAL.z + .26, 2.52, 1.78, .023)
   ring(group, id, -.09, 1.16, darkEdge, .054)
@@ -530,20 +537,21 @@ function travelProgress(time) {
 let gameRenderer
 function sharedRenderer() {
   if (gameRenderer) return gameRenderer
-  gameRenderer = new T.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' })
+  gameRenderer = new T.WebGLRenderer({ alpha: true, antialias: true, stencil: true, powerPreference: 'low-power' })
   gameRenderer.toneMapping = T.NeutralToneMapping
   gameRenderer.domElement.setAttribute('aria-hidden', 'true')
   return gameRenderer
 }
 
 export class World {
-  constructor(host, { level, state, frame, reduceMotion = false, showSymbols = true, onFrame, clockRate = () => 1 }) {
+  constructor(host, { level, state, frame, centerImage, reduceMotion = false, showSymbols = true, onFrame, clockRate = () => 1 }) {
     this.host = host
     this.level = level
     this.reduceMotion = reduceMotion
     this.showSymbols = showSymbols
     this.onFrame = onFrame
     this.clockRate = clockRate
+    this.preparing = true
     this.scene = sceneFor(level.district)
     this.renderer = sharedRenderer()
     this.contextLost = this.renderer.getContext().isContextLost()
@@ -574,6 +582,7 @@ export class World {
     this.driving = new Map()
     this.bumping = new Set()
     this.parkingQueue = Promise.resolve()
+    this.vehicleBatch = new VehicleBatch(this.scene, level.count + BAY_COUNT)
     const district = DISTRICTS[level.district]
     const { cellX, cellZ } = lotGrid(level)
     this.cellX = cellX
@@ -581,25 +590,25 @@ export class World {
     makeRoundabout(this.scenery, level.district, district)
     gameScenery(this.scenery, district, STATION_PALETTES[level.district])
     mergeScenery(this.scenery)
+    this.foreground = foregroundMask(level.district)
+    this.scene.add(this.foreground)
     const sculpture = new T.Sprite(new T.SpriteMaterial({ transparent: true, alphaTest: .025, toneMapped: false }))
     const frontEdge = ringBoundary(0, .025, level.district)
     sculpture.position.set(0, .108, frontEdge.z - .065)
     sculpture.center.set(.5, .009)
-    sculpture.visible = false
+    sculpture.visible = Boolean(centerImage)
     this.centerpiece = sculpture
-    this.centerTexture = new T.TextureLoader().load(root + districtCenter(district), texture => {
-      if (this.disposed) return
-      const ratio = texture.image.width / texture.image.height
+    if (centerImage) {
+      const texture = new T.Texture(centerImage)
+      texture.colorSpace = T.SRGBColorSpace
+      texture.needsUpdate = true
+      this.centerTexture = texture
+      const ratio = centerImage.naturalWidth / centerImage.naturalHeight
       const islandWidth = ringBoundary(.25, .025, level.district).x - ringBoundary(.75, .025, level.district).x
       const width = islandWidth * 1.13
       sculpture.scale.set(width, width / ratio, 1)
       sculpture.material.map = texture
-      sculpture.material.needsUpdate = true
-      sculpture.visible = true
-      host.dataset.centerpiece = district.art
-      this.render()
-    })
-    this.centerTexture.colorSpace = T.SRGBColorSpace
+    }
     this.scene.add(sculpture)
     this.effects = new PlazaEffects(this.scene, district, level.district)
     this.crowd = new Crowd(this.scene, level)
@@ -616,7 +625,10 @@ export class World {
     this.camera.bottom = frame.top - frame.height
     this.camera.updateProjectionMatrix()
     this.camera.updateMatrixWorld()
-    const ratio = Math.min(window.devicePixelRatio || 1, 2.35, Math.sqrt(2_100_000 / (width * height)))
+    this.foreground.material.uniforms.sourceHeight.value = width * .75 / height
+    this.foreground.material.uniforms.cutoff.value = frame.panorama / height
+    this.crowd.maxX = this.camera.right + .25
+    const ratio = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(1_500_000 / (width * height)))
     if (this.renderer.getPixelRatio() !== ratio) this.renderer.setPixelRatio(ratio)
     this.renderer.setSize(width, height, false)
     this.render()
@@ -624,11 +636,20 @@ export class World {
   }
 
   render() {
-    if (this.contextLost || this.disposed || this.drawFrame) return
+    if (this.preparing || this.contextLost || this.disposed || this.drawFrame) return
     this.drawFrame = requestAnimationFrame(() => {
       this.drawFrame = undefined
       if (!this.contextLost) this.renderer.render(this.scene, this.camera)
     })
+  }
+
+  async firstFrame() {
+    if (!this.contextLost) await this.renderer.compileAsync(this.scene, this.camera)
+    if (this.disposed) return
+    this.preparing = false
+    if (this.contextLost) return
+    this.renderer.render(this.scene, this.camera)
+    if (this.centerTexture) this.host.dataset.centerpiece = DISTRICTS[this.level.district].art
   }
 
   paintCrowd(state) {
@@ -750,7 +771,23 @@ export class World {
         this.parkedMeshes.set(bay.id, this.platformVehicle(this.level.buses[bay.id], slot))
       }
     }
+    this.refreshVehicles()
     this.paintCrowd(state)
+  }
+
+  refreshVehicles() {
+    if (this.disposed) return
+    const stationary = []
+    for (const [id, object] of this.busMeshes) {
+      object.visible = this.driving.has(id) || this.bumping.has(id)
+      if (!object.visible) stationary.push(object)
+    }
+    for (const object of this.parkedMeshes.values()) {
+      object.visible = false
+      stationary.push(object)
+    }
+    this.vehicleBatch.refresh(stationary)
+    this.render()
   }
 
   async slide(bus, slotIndex) {
@@ -823,6 +860,7 @@ export class World {
     const object = this.parkedMeshes.get(id)
     if (!object || this.reduceMotion || this.contextLost) return
     this.parkedMeshes.delete(id)
+    object.visible = true
     const from = object.position.clone()
     const exit = (slot < 3 ? -1 : 1) * (this.camera.right + 1.6)
     const road = new T.Vector3(from.x + Math.tan(BAY_ANGLE) * (DRIVE_LANE_Z - from.z), from.y, DRIVE_LANE_Z)
@@ -839,6 +877,7 @@ export class World {
     const object = this.busMeshes.get(bus.id)
     if (this.reduceMotion || !object || this.bumping.has(bus.id)) return
     this.bumping.add(bus.id)
+    this.refreshVehicles()
     const origin = object.position.clone()
     const step = DIRECTIONS[bus.direction]
     try {
@@ -849,6 +888,7 @@ export class World {
       })
     } finally {
       this.bumping.delete(bus.id)
+      this.refreshVehicles()
     }
   }
 
@@ -880,6 +920,9 @@ export class World {
     cancelAnimationFrame(this.drawFrame)
     this.graphicsEvents.abort()
     this.crowd?.destroy()
+    this.vehicleBatch.destroy()
+    this.foreground.geometry.dispose()
+    this.foreground.material.dispose()
     this.scene.traverse(object => {
       if (object.userData.baked) object.geometry.dispose()
       if (object.userData.disposeMaterial) {

@@ -9,8 +9,13 @@ const free = level.buses.filter(bus => blockers(level, start, bus).length === 0)
 const phone = devices['iPhone 16 Pro Max']
 const browser = await webkit.launch()
 try {
-  const page = await browser.newPage({ ...phone, viewport: phone.screen, deviceScaleFactor: 1.25 })
+  const page = await browser.newPage({ ...phone, viewport: phone.screen, deviceScaleFactor: 1.25, serviceWorkers: 'block' })
   page.setDefaultTimeout(20000)
+  const artwork = Promise.withResolvers()
+  await page.route('**/art/kreisel/blumenpark.webp', async route => {
+    await artwork.promise
+    await route.continue()
+  })
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
   await page.addInitScript(() => {
@@ -35,7 +40,16 @@ try {
   await page.waitForFunction(() => window.startedTones.includes('triangle'))
   await page.getByRole('button', { name: 'Schließen' }).tap()
   await page.getByRole('button', { name: 'Losspielen' }).tap()
+  await page.locator('.level-loader').waitFor()
+  assert.equal(await page.locator('.field').isVisible(), false)
+  artwork.resolve()
   await page.locator('.world[data-centerpiece=blumenpark] canvas').waitFor()
+  await page.locator('.level-loader').waitFor({ state: 'hidden' })
+  const stencil = await page.locator('.world canvas').evaluate(canvas => {
+    const gl = canvas.getContext('webgl2')
+    return gl.getParameter(gl.STENCIL_BITS)
+  })
+  assert.ok(stencil > 0)
   await page.addStyleTag({ content: '.play-stage { --game-safe-top: 62px; --game-safe-bottom: 34px; }' })
   const frame = await page.evaluate(() => {
     const field = document.querySelector('.field')
@@ -66,19 +80,16 @@ try {
     }, [top, bottom])
     const layout = await page.evaluate(() => {
       const panorama = document.querySelector('.park-horizon').getBoundingClientRect()
-      const foreground = document.querySelector('.park-foreground img').getBoundingClientRect()
       return {
         bottom: document.querySelector('.field').getBoundingClientRect().bottom,
         undo: document.querySelector('.game-foot button').getBoundingClientRect().bottom,
         backdrop: [panorama.x, panorama.y, panorama.width, panorama.height],
-        foreground: [foreground.x, foreground.y, foreground.width, foreground.height],
         outside: getComputedStyle(document.body).backgroundColor,
       }
     })
     assert.equal(layout.bottom, height)
     assert.ok(layout.undo <= height - bottom)
     assert.deepEqual(layout.backdrop, [0, 0, width, width * .75])
-    assert.deepEqual(layout.foreground, layout.backdrop)
     assert.equal(layout.outside, 'rgb(38, 45, 43)')
   }
 

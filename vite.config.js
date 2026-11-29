@@ -11,6 +11,8 @@ async function filesIn(directory) {
   return groups.flat()
 }
 
+const offlineAsset = path => /^(?:art\/(?:panoramen\/|kreisel\/|materialien\/|titelbild\.webp$)|fonts\/[^/]+\.woff2$|icons\/|manifest\.webmanifest$)/.test(path)
+
 export default defineConfig({
   base: './',
   build: { chunkSizeWarningLimit: 700 },
@@ -19,7 +21,7 @@ export default defineConfig({
     apply: 'build',
     async generateBundle(_options, bundle) {
       const entries = Object.entries(bundle)
-      const files = (await filesIn('public')).sort()
+      const files = (await filesIn('public')).filter(file => offlineAsset(file.slice(7))).sort()
       const publicAssets = await Promise.all(files.map(async file => [file.slice(7), await readFile(file)]))
       const hash = createHash('sha256')
       const template = await readFile('scripts/service-worker.js', 'utf8')

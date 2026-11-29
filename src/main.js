@@ -5,7 +5,7 @@ import {
   Star, Sun, Triangle, Undo2, Users, Volume2, X, Zap, Wind,
 } from 'lucide'
 import { COLORS, CURRENT_LAYOUT, DIRECTIONS, DISTRICTS, getLevel, LEVELS, MYSTERY_INK, mysteryHidden, remaining, VEHICLES } from './game.js'
-import { FOREGROUND_OUTLINES, STATION_PALETTES, districtArt } from './districts.js'
+import { STATION_PALETTES, districtArt, districtCenter } from './districts.js'
 import { AVATARS, balance, buyPlace, cleared, nextLevel, placesFor, readData, writeData } from './storage.js'
 import { LEVEL_COINS, PLACE_PRICES, START_PLACES, copyTraffic, createTraffic, dispatch, freeBay, loadTraffic, serializeTraffic, settleTraffic, tickTraffic, trafficHint } from './traffic.js'
 import { Sound } from './sound.js'
@@ -45,6 +45,8 @@ const defaultThemeColor = themeColor.content
 const data = readData()
 const profile = () => data.profiles[data.active]
 const sound = new Sound(() => profile().settings)
+const savedSnapshots = new WeakMap()
+const decodedImages = new Map()
 let page = 'home'
 let world
 let fieldFrame
@@ -89,6 +91,28 @@ function startTempo(event) {
     try { field.setPointerCapture(event.pointerId) } catch { /* synthetic pointers may lack capture */ }
   }, 220)
 }
+
+function decodeArtwork(url) {
+  if (decodedImages.has(url)) return decodedImages.get(url)
+  const image = new Image()
+  image.src = url
+  const decoded = image.decode().then(() => image, () => {
+    if (decodedImages.get(url) === decoded) decodedImages.delete(url)
+    return null
+  })
+  decodedImages.set(url, decoded)
+  if (decodedImages.size > 4) decodedImages.delete(decodedImages.keys().next().value)
+  return decoded
+}
+
+function loadGameRenderer() {
+  return import('./world.js').then(async renderer => {
+    await renderer.loadFinishes()
+    return renderer
+  })
+}
+
+const centerArtUrl = district => new URL(import.meta.env.BASE_URL + districtCenter(district), document.baseURI).href
 
 app.addEventListener('pointerdown', startTempo)
 window.addEventListener('pointermove', event => {
@@ -203,12 +227,11 @@ function levelMap() {
 function gameScreen() {
   const district = DISTRICTS[round.level.district]
   const artwork = themeArtUrl(district)
-  const foreground = FOREGROUND_OUTLINES[round.level.district]
-  return '<main class="play-stage" data-speed="1">' +
+  return '<main class="play-stage" data-speed="1" data-loading aria-busy="true">' +
+    '<div class="level-loader" role="status">' + icon(district.icon, 29) + '<strong>' + round.level.name + '</strong><span>Level wird vorbereitet …</span></div>' +
     '<section class="field" tabindex="0" aria-label="3D-Busbahnhof. Halten für doppeltes Tempo.">' +
     '<div class="park-layer"><img class="park-horizon" src="' + artwork + '" alt="" fetchpriority="high"></div>' +
     '<div id="world" class="world"></div>' +
-    '<div class="park-layer park-foreground" aria-hidden="true"><img src="' + artwork + '" alt="" style="clip-path:polygon(' + foreground + ', 100% 100%, 0% 100%)"></div>' +
     '<div class="field-legend"><span>Fahrgastring</span><span>Bahnsteige</span></div>' +
     '<div id="board" class="board" aria-label="Fahrzeuge und Stellplätze"><div id="vehicle-targets"></div><div id="bay-targets"></div></div></section>' +
     '<header class="game-head">' + iconControl('game-levels', 'Levelübersicht', 'map') +
@@ -271,29 +294,52 @@ function mount(nextPage) {
   screen.innerHTML = page === 'home' ? home() : page === 'levels' ? levelMap() : gameScreen()
   if (page !== 'game') {
     window.scrollTo(0, 0)
+    const warmNext = () => {
+      if (renderId !== id) return
+      const level = getLevel(profile().run?.id ?? nextLevel(profile()))
+      const upcoming = DISTRICTS[level.district]
+      loadGameRenderer().catch(() => {})
+      decodeArtwork(themeArtUrl(upcoming))
+      decodeArtwork(centerArtUrl(upcoming))
+    }
+    if (window.requestIdleCallback) window.requestIdleCallback(warmNext)
+    else setTimeout(warmNext, 170)
     return
   }
   window.scrollTo(0, 0)
   fitGameToViewport()
   updateGame()
-  gameFrame = requestAnimationFrame(stepGame)
   const host = document.querySelector('#world')
-  import('./world.js').then(async ({ loadFinishes, World }) => {
-    await loadFinishes()
+  const stage = document.querySelector('.play-stage')
+  const panorama = stage.querySelector('.park-horizon')
+  Promise.all([
+    loadGameRenderer(), decodeArtwork(centerArtUrl(district)), panorama.decode().catch(() => {}),
+    new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  ]).then(async ([{ World }, centerImage]) => {
     if (id !== renderId) return
     world = new World(host, {
       level: round.level,
       state: round?.state,
+      centerImage,
       frame: fieldFrame,
       reduceMotion: profile().settings.reduced,
       showSymbols: profile().settings.symbols,
       clockRate: () => modal || document.hidden ? 0 : playbackRate,
       onFrame: view => { if (page === 'game') positionBoard(view) },
     })
+    await world.firstFrame()
   }).catch(() => {
     if (id !== renderId) return
+    world?.destroy()
+    world = undefined
     host.classList.add('graphics-lost')
     round.fallback = true
+    positionBoard()
+  }).finally(() => {
+    if (id !== renderId) return
+    stage.removeAttribute('data-loading')
+    stage.removeAttribute('aria-busy')
+    gameFrame = requestAnimationFrame(stepGame)
   })
 }
 
@@ -424,7 +470,11 @@ function persistRound() {
     round.score = score
     player.run = null
   } else {
-    player.run = { id: level.id, layout: level.layout, traffic: serializeTraffic(state), undo: history.map(serializeTraffic), helps }
+    const undo = history.map(snapshot => {
+      if (!savedSnapshots.has(snapshot)) savedSnapshots.set(snapshot, serializeTraffic(snapshot))
+      return savedSnapshots.get(snapshot)
+    })
+    player.run = { id: level.id, layout: level.layout, traffic: serializeTraffic(state), undo, helps }
   }
   lastSave = performance.now()
   save()

@@ -255,6 +255,22 @@ body[data-page='game'] #screen { min-height: 0; }
   isolation: isolate;
   overflow: hidden;
 }
+.play-stage[data-loading] > :not(.level-loader) { visibility: hidden; }
+.level-loader { display: none; }
+.play-stage[data-loading] .level-loader {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  padding: 20px;
+  color: var(--theme-color);
+  text-align: center;
+  background: radial-gradient(ellipse at 50% 40%, var(--theme-control), var(--theme-base) 72%);
+}
+.level-loader strong { font: 850 1.65rem var(--display); }
+.level-loader .icon { color: var(--theme-rim); }
 .game-head {
   position: absolute;
   z-index: 5;
@@ -347,7 +363,6 @@ body[data-page='game'] #screen { min-height: 0; }
   pointer-events: none;
 }
 .park-layer img { display: block; width: 100%; height: auto; aspect-ratio: 4 / 3; }
-.park-foreground { z-index: 2; }
 .field-legend {
   position: absolute;
   top: 7%;

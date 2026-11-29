@@ -1,5 +1,5 @@
 import {
-  Color, CylinderGeometry, Group, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, SphereGeometry,
+  BoxGeometry, Color, CylinderGeometry, Group, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, SphereGeometry,
 } from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
@@ -16,7 +16,7 @@ const fixedInks = {
 }
 
 function vehicleMaterial(name, index) {
-  const key = name + ':' + index
+  const key = fixedInks[name] ? name : name + ':' + index
   if (paint.has(key)) return paint.get(key)
   const main = new Color((COLORS[index] ?? MYSTERY_INK).hex)
   const highlight = main.clone().lerp(new Color('#fff2ce'), .095)
@@ -29,6 +29,7 @@ function vehicleMaterial(name, index) {
     ? new MeshStandardMaterial(surface)
     : new MeshPhysicalMaterial({ ...surface, clearcoat: .63, clearcoatRoughness: .14 })
   if (!fixedInks[name]) {
+    material.userData.instanceStyle = name
     material.map = material.bumpMap = finish('karosserie')
     material.bumpScale = .011
   }
@@ -49,13 +50,14 @@ function modelParts(unit = { x: 1, y: 1, z: 1 }) {
     if (mesh.index) mesh.dispose()
   }
   const box = (name, w, h, d, x, y, z, radius, tilt = 0, roll = 0) => {
-    const mesh = new RoundedBoxGeometry(w * unit.x, h * unit.y, d * unit.z, radius < .032 ? 1 : 2, radius * unit.x)
+    const dimensions = [w * unit.x, h * unit.y, d * unit.z]
+    const mesh = radius < .028 ? new BoxGeometry(...dimensions) : new RoundedBoxGeometry(...dimensions, 1, radius * unit.x)
     if (tilt) mesh.rotateX(tilt)
     if (roll) mesh.rotateZ(roll)
     add(name, mesh, x, y, z)
   }
   const bulb = (name, x, y, z, sx, sy, sz) => {
-    const shape = new SphereGeometry(1, 9, 7)
+    const shape = new SphereGeometry(1, 8, 5)
     shape.scale(sx * unit.x, sy * unit.y, sz * Math.min(unit.z, unit.x * 1.15))
     add(name, shape, x, y, z)
   }

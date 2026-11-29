@@ -4,6 +4,7 @@ import {
 } from 'three'
 import { COLORS } from './game.js'
 import { finish } from './finishes.js'
+import { behindForeground } from './foreground.js'
 import { passengerForm } from './miniatures.js'
 import { BOARDING_SPEED, CROWD_LIMIT, FEEDER_GAP, FEEDER_SPEED, FEEDER_START, INLET_VISIBLE, inletPosition, ringPosition, walkAt } from './walkway.js'
 
@@ -14,7 +15,7 @@ const skin = ['#f1be90', '#bd7b52', '#e1a374', '#805135'].map(color => new Color
 
 class CrowdPart {
   constructor(scene, geometry, material, colored = false) {
-    this.mesh = new InstancedMesh(geometry, material, CROWD_LIMIT * 2)
+    this.mesh = new InstancedMesh(geometry, behindForeground(material), CROWD_LIMIT * 2)
     this.mesh.instanceMatrix.setUsage(DynamicDrawUsage)
     this.mesh.frustumCulled = false
     this.mesh.count = 0
@@ -29,8 +30,13 @@ class CrowdPart {
   }
 
   commit() {
-    this.mesh.instanceMatrix.needsUpdate = true
-    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true
+    if (!this.mesh.count) return
+    for (const attribute of [this.mesh.instanceMatrix, this.mesh.instanceColor]) {
+      if (!attribute) continue
+      attribute.clearUpdateRanges()
+      attribute.addUpdateRange(0, this.mesh.count * attribute.itemSize)
+      attribute.needsUpdate = true
+    }
   }
 
   destroy() {
@@ -81,6 +87,8 @@ export class Crowd {
     this.object = new Object3D()
     this.point = {}
     this.feederDistances = new Map()
+    this.nextDistances = new Map()
+    this.maxX = Infinity
   }
 
   draw(state, reduced) {
@@ -93,7 +101,8 @@ export class Crowd {
       this.add(id, time, true)
     }
     const elapsed = Math.max(0, time - (this.lastTime ?? time))
-    const distances = new Map()
+    const distances = this.nextDistances
+    distances.clear()
     const reset = reduced || this.lastTime == null || time < this.lastTime
     for (let side = 0; side < 2; side++) {
       for (let i = 0; i < INLET_VISIBLE; i++) {
@@ -107,6 +116,7 @@ export class Crowd {
         this.add(id, time, distance > target)
       }
     }
+    this.nextDistances = this.feederDistances
     this.feederDistances = distances
     this.lastTime = time
     for (const walk of [...state.boarding, ...state.entering]) {
@@ -117,6 +127,7 @@ export class Crowd {
   }
 
   add(id, time, moving) {
+    if (Math.abs(this.point.x) > this.maxX) return
     const color = this.level.queue[id]
     const walk = moving ? Math.sin(time * 10 + id * .91) * .020 : 0
     const size = id % 4 === 0 ? .327 : .307
