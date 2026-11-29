@@ -722,14 +722,14 @@ export class World {
   sampleQuality(time) {
     const delta = time - (this.lastFrameTime ?? time)
     this.lastFrameTime = time
-    if (!delta || delta > 180 || !this.clockRate() || this.reduceMotion) {
+    if (delta <= 0 || delta > 1800 || !this.clockRate() || this.reduceMotion) {
       this.frameCount = 0
       this.frameTime = 0
       return
     }
     this.frameCount = (this.frameCount ?? 0) + 1
-    this.frameTime = (this.frameTime ?? 0) + delta
-    if (this.frameCount < 54) return
+    this.frameTime = (this.frameTime ?? 0) + Math.min(delta, 180)
+    if (this.frameCount < 38 && this.frameTime < 1100) return
     const average = this.frameTime / this.frameCount
     this.frameCount = 0
     this.frameTime = 0
