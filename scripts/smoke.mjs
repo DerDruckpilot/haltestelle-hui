@@ -66,6 +66,7 @@ for (const [engine, options, device, name] of launch) {
     assert.equal(fit.overlays, true)
     assert.equal(fit.headerColor, 'rgba(0, 0, 0, 0)')
     if (device.hasTouch) {
+      assert.equal(await page.locator('meta[name="apple-mobile-web-app-status-bar-style"]').getAttribute('content'), 'black-translucent')
       assert.ok(fit.sideGap < 1)
       const reducedHeight = await page.evaluate(() => {
         const visible = innerHeight - 62
