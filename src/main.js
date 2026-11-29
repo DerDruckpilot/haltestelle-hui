@@ -5,11 +5,11 @@ import {
   Star, Sun, Triangle, Undo2, Users, Volume2, X, Zap, Wind,
 } from 'lucide'
 import { COLORS, CURRENT_LAYOUT, DIRECTIONS, DISTRICTS, getLevel, LEVELS, MYSTERY_INK, mysteryHidden, remaining, VEHICLES } from './game.js'
-import { STATION_PALETTES, districtArt } from './districts.js'
+import { FOREGROUND_OUTLINES, STATION_PALETTES, districtArt } from './districts.js'
 import { AVATARS, balance, buyPlace, cleared, nextLevel, placesFor, readData, writeData } from './storage.js'
 import { LEVEL_COINS, PLACE_PRICES, START_PLACES, copyTraffic, createTraffic, dispatch, freeBay, loadTraffic, serializeTraffic, settleTraffic, tickTraffic, trafficHint } from './traffic.js'
 import { Sound } from './sound.js'
-import { APRON_EDGE, BAY_COUNT, BAY_Z, LOT_Z, bayX, lotGrid, projectGround, sceneBounds } from './walkway.js'
+import { BAY_COUNT, BAY_Z, LOT_Z, bayX, lotGrid, projectGround, sceneBounds } from './walkway.js'
 import './style.css'
 import './menus.css'
 
@@ -47,6 +47,7 @@ const profile = () => data.profiles[data.active]
 const sound = new Sound(() => profile().settings)
 let page = 'home'
 let world
+let fieldFrame
 let round
 let hintId = null
 let blockedIds = []
@@ -201,9 +202,13 @@ function levelMap() {
 
 function gameScreen() {
   const district = DISTRICTS[round.level.district]
+  const artwork = themeArtUrl(district)
+  const foreground = FOREGROUND_OUTLINES[round.level.district]
   return '<main class="play-stage" data-speed="1">' +
     '<section class="field" tabindex="0" aria-label="3D-Busbahnhof. Halten für doppeltes Tempo.">' +
-    '<img class="park-horizon" src="' + themeArtUrl(district) + '" alt="" fetchpriority="high"><div id="world" class="world"></div>' +
+    '<div class="park-layer"><img class="park-horizon" src="' + artwork + '" alt="" fetchpriority="high"></div>' +
+    '<div id="world" class="world"></div>' +
+    '<div class="park-layer park-foreground" aria-hidden="true"><img src="' + artwork + '" alt="" style="clip-path:polygon(' + foreground + ', 100% 100%, 0% 100%)"></div>' +
     '<div class="field-legend"><span>Fahrgastring</span><span>Bahnsteige</span></div>' +
     '<div id="board" class="board" aria-label="Fahrzeuge und Stellplätze"><div id="vehicle-targets"></div><div id="bay-targets"></div></div></section>' +
     '<header class="game-head">' + iconControl('game-levels', 'Levelübersicht', 'map') +
@@ -220,23 +225,18 @@ function gameScreen() {
 function fitGameToViewport() {
   if (page !== 'game') return
   const viewport = window.visualViewport
-  let height = window.innerHeight
-  if (viewport?.scale === 1 && viewport.height > 0) height = Math.min(height, viewport.height)
-  // Some installed iOS web apps report a layout height that includes the status bar twice.
-  if (navigator.standalone || matchMedia('(display-mode: standalone)').matches) {
-    const { width, height: deviceHeight } = window.screen
-    const portrait = matchMedia('(orientation: portrait)').matches
-    const screenHeight = portrait ? Math.max(width, deviceHeight) : Math.min(width, deviceHeight)
-    if (screenHeight > 0) height = Math.min(height, screenHeight)
-  }
+  const height = viewport?.scale === 1 && viewport.height > 0 ? viewport.height : window.innerHeight
   const stage = document.querySelector('.play-stage')
   if (!stage) return
   stage.toggleAttribute('data-ios-home', navigator.standalone === true)
-  stage.style.setProperty('--game-viewport-height', Math.floor(height) + 'px')
+  stage.style.setProperty('--game-viewport-height', height + 'px')
   const box = stage.getBoundingClientRect()
-  const horizon = projectGround(0, .012, APRON_EDGE, sceneBounds(box.width, box.height))
-  stage.style.setProperty('--panorama-depth', horizon.y + '%')
-  if (!world) positionBoard()
+  if (!box.width || !box.height) return
+  const bottomInset = parseFloat(getComputedStyle(stage).getPropertyValue('--game-safe-bottom')) || 0
+  fieldFrame = sceneBounds(box.width, box.height, bottomInset)
+  stage.style.setProperty('--panorama-depth', fieldFrame.panorama + 'px')
+  if (world) world.resize(fieldFrame)
+  else positionBoard()
 }
 
 window.addEventListener('resize', fitGameToViewport)
@@ -255,13 +255,14 @@ function mount(nextPage) {
   document.body.dataset.page = page
   const district = page === 'game' ? DISTRICTS[round.level.district] : null
   if (district) {
-    const { sky } = STATION_PALETTES[round.level.district]
-    document.documentElement.style.setProperty('--game-sky', sky)
-    themeColor.content = sky
+    const { sky, edge } = STATION_PALETTES[round.level.district]
+    app.style.setProperty('--game-sky', sky)
+    document.documentElement.style.setProperty('--game-edge', edge)
+    themeColor.content = edge
     app.dataset.theme = district.art
     for (const key of ['base', 'control', 'rim', 'road', 'color', 'ink']) app.style.setProperty('--theme-' + key, district[key])
   } else {
-    document.documentElement.style.removeProperty('--game-sky')
+    document.documentElement.style.removeProperty('--game-edge')
     themeColor.content = defaultThemeColor
     delete app.dataset.theme
     app.removeAttribute('style')
@@ -283,6 +284,7 @@ function mount(nextPage) {
     world = new World(host, {
       level: round.level,
       state: round?.state,
+      frame: fieldFrame,
       reduceMotion: profile().settings.reduced,
       showSymbols: profile().settings.symbols,
       clockRate: () => modal || document.hidden ? 0 : playbackRate,
@@ -360,7 +362,7 @@ function positionBoard(view, vehiclesChanged = true) {
   const board = document.querySelector('#board')
   if (!board || page !== 'game') return
   const { level } = round
-  const frame = sceneBounds(board.clientWidth || 1, board.clientHeight || 1)
+  const frame = fieldFrame
   const { cellX, cellZ } = lotGrid(level)
   board.classList.toggle('projected', !!view)
   for (const button of vehiclesChanged ? board.querySelectorAll('[data-bus]') : []) {

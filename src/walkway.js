@@ -1,8 +1,8 @@
 export const RING_SPEED = 1.02
 export const FEEDER_SPEED = 1.98
 export const BOARDING_SPEED = 2.15
-export const ROUTE_VERSION = 6
-export const SCENE_FRAME = { width: 12.24, height: 20.58, top: 11.40, cameraY: 24, cameraZ: 17.4, centerZ: 1.47 }
+export const ROUTE_VERSION = 7
+export const SCENE_FRAME = { width: 12.24, cameraY: 24, cameraZ: 17.4, centerZ: 1.47 }
 export const TERMINAL = { z: -6.54 }
 export const RING_LANES = 3
 export const RING_SIZE = 14 * RING_LANES
@@ -31,6 +31,9 @@ const samplesPerLap = 144
 const mergeEntrySamples = [105, 38]
 const mergeEndSamples = [111, 44]
 const laneOffsets = [.23, .50, .77]
+const tilt = Math.atan2(SCENE_FRAME.cameraZ - SCENE_FRAME.centerZ, SCENE_FRAME.cameraY)
+const depthScale = Math.cos(tilt)
+const verticalScale = Math.sin(tilt)
 const mod = (a, b) => ((a % b) + b) % b
 const lerp = (a, b, t) => a + (b - a) * t
 const power = (value, exponent) => Math.sign(value) * Math.abs(value) ** exponent
@@ -44,22 +47,21 @@ export function lotGrid(level) {
   }
 }
 
-export function sceneBounds(width, height) {
-  const aspect = width / height
-  const sceneWidth = Math.max(SCENE_FRAME.width, aspect * 23.5)
-  const sceneHeight = sceneWidth / aspect
-  const roadDepth = (LOT_REAR - SCENE_FRAME.centerZ) * Math.cos(Math.atan2(SCENE_FRAME.cameraZ - SCENE_FRAME.centerZ, SCENE_FRAME.cameraY))
-  const safeBottom = Math.min(84, height * .16)
-  const top = Math.min(SCENE_FRAME.top + (sceneHeight - SCENE_FRAME.height) * .46,
-    sceneHeight * (1 - safeBottom / height) - roadDepth)
-  return { width: sceneWidth, height: sceneHeight, top }
+export function sceneBounds(width, height, bottomInset = 0) {
+  const panorama = Math.min(width * .75, height * .39)
+  const footer = Math.max(12, bottomInset) + Math.min(63, height * .14)
+  const roadDepth = (LOT_REAR + .38 - APRON_EDGE) * depthScale
+  const visibleRoad = Math.max(1, height - panorama - footer)
+  const sceneWidth = Math.max(SCENE_FRAME.width, roadDepth * width / visibleRoad)
+  const sceneHeight = sceneWidth * height / width
+  const top = panorama * sceneWidth / width - (APRON_EDGE - SCENE_FRAME.centerZ) * depthScale + .012 * verticalScale
+  return { width: sceneWidth, height: sceneHeight, top, panorama }
 }
 
 export function projectGround(x, y, z, frame) {
-  const tilt = Math.atan2(SCENE_FRAME.cameraZ - SCENE_FRAME.centerZ, SCENE_FRAME.cameraY)
   return {
     x: 50 + x / frame.width * 100,
-    y: (frame.top + (z - SCENE_FRAME.centerZ) * Math.cos(tilt) - y * Math.sin(tilt)) / frame.height * 100,
+    y: (frame.top + (z - SCENE_FRAME.centerZ) * depthScale - y * verticalScale) / frame.height * 100,
   }
 }
 
@@ -131,8 +133,8 @@ function courseFeed(side, district) {
   const join = ringBoundary(mergeEntrySamples[side] / samplesPerLap, .83, district)
   return smoothPath([
     join, { x: join.x + sign * .64, z: join.z - .08 },
-    { x: sign * 3.70, z: TERMINAL.z - .15 }, { x: sign * 5.15, z: TERMINAL.z - .33 },
-    { x: sign * 8.25, z: TERMINAL.z - .33 }, { x: sign * 22, z: TERMINAL.z - .33 },
+    { x: sign * 3.70, z: TERMINAL.z - .43 }, { x: sign * 5.15, z: TERMINAL.z - .86 },
+    { x: sign * 8.25, z: TERMINAL.z - 1.22 }, { x: sign * 34, z: TERMINAL.z - 1.22 },
   ])
 }
 

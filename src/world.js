@@ -8,7 +8,7 @@ export { loadFinishes } from './finishes.js'
 import { toyVehicle } from './miniatures.js'
 import { Crowd } from './crowd.js'
 import { PlazaEffects } from './plaza-effects.js'
-import { APRON_EDGE, BAY_ANGLE, BAY_COUNT, BAY_Z, DRIVE_LANE_Z, LOT_FRONT, LOT_REAR, LOT_SIDE_X, LOT_Z, SCENE_FRAME, TERMINAL, bayX, feederWalk, lotGrid, ringBoundary, sceneBounds, walkAt } from './walkway.js'
+import { APRON_EDGE, BAY_ANGLE, BAY_COUNT, BAY_Z, DRIVE_LANE_Z, LOT_FRONT, LOT_REAR, LOT_SIDE_X, LOT_Z, SCENE_FRAME, TERMINAL, bayX, feederWalk, lotGrid, ringBoundary, walkAt } from './walkway.js'
 
 const root = import.meta.env.BASE_URL
 const materials = new Map()
@@ -312,7 +312,6 @@ function makeRoundabout(group, id, theme) {
   ring(group, id, -.05, 1.09, stone, .070)
   ring(group, id, .008, 1, pavement, .076)
   islandSurface(group, id, texturedSurface('paving', island))
-  shadow(group, .09, TERMINAL.z + .05, 1.34, .77, .104)
   ring(group, id, -.014, .031, stone, .111)
   ring(group, id, -.035, -.012, edging, .098)
 
@@ -538,7 +537,7 @@ function sharedRenderer() {
 }
 
 export class World {
-  constructor(host, { level, state, reduceMotion = false, showSymbols = true, onFrame, clockRate = () => 1 }) {
+  constructor(host, { level, state, frame, reduceMotion = false, showSymbols = true, onFrame, clockRate = () => 1 }) {
     this.host = host
     this.level = level
     this.reduceMotion = reduceMotion
@@ -583,14 +582,16 @@ export class World {
     gameScenery(this.scenery, district, STATION_PALETTES[level.district])
     mergeScenery(this.scenery)
     const sculpture = new T.Sprite(new T.SpriteMaterial({ transparent: true, alphaTest: .025, toneMapped: false }))
-    sculpture.position.set(0, .18, TERMINAL.z - .15)
-    sculpture.center.set(.5, .16)
+    const frontEdge = ringBoundary(0, .025, level.district)
+    sculpture.position.set(0, .108, frontEdge.z - .065)
+    sculpture.center.set(.5, .009)
     sculpture.visible = false
     this.centerpiece = sculpture
     this.centerTexture = new T.TextureLoader().load(root + districtCenter(district), texture => {
       if (this.disposed) return
       const ratio = texture.image.width / texture.image.height
-      const width = Math.min(2.57, 2.53 * ratio)
+      const islandWidth = ringBoundary(.25, .025, level.district).x - ringBoundary(.75, .025, level.district).x
+      const width = islandWidth * 1.13
       sculpture.scale.set(width, width / ratio, 1)
       sculpture.material.map = texture
       sculpture.material.needsUpdate = true
@@ -603,15 +604,12 @@ export class World {
     this.effects = new PlazaEffects(this.scene, district, level.district)
     this.crowd = new Crowd(this.scene, level)
     this.updateState(state)
-    this.observer = new ResizeObserver(() => this.resize())
-    this.observer.observe(host)
-    this.resize()
+    this.resize(frame)
   }
 
-  resize() {
+  resize(frame) {
     const { width, height } = this.host.getBoundingClientRect()
     if (!width || !height) return
-    const frame = sceneBounds(width, height)
     this.camera.left = -frame.width / 2
     this.camera.right = frame.width / 2
     this.camera.top = frame.top
@@ -882,7 +880,6 @@ export class World {
     cancelAnimationFrame(this.drawFrame)
     this.graphicsEvents.abort()
     this.crowd?.destroy()
-    this.observer.disconnect()
     this.scene.traverse(object => {
       if (object.userData.baked) object.geometry.dispose()
       if (object.userData.disposeMaterial) {

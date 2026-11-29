@@ -213,7 +213,7 @@ export function serializeTraffic(state) {
 
 export function loadTraffic(level, saved, places) {
   const size = ringCapacity(level)
-  if (!saved || ![5, ROUTE_VERSION].includes(saved.routeVersion) || !/^\d+$/.test(saved.mask) || !Array.isArray(saved.ring) || saved.ring.length !== size ||
+  if (!saved || ![5, 6, ROUTE_VERSION].includes(saved.routeVersion) || !/^\d+$/.test(saved.mask) || !Array.isArray(saved.ring) || saved.ring.length !== size ||
       !Array.isArray(saved.parked) || saved.parked.length !== BAY_COUNT || !Array.isArray(saved.next) ||
       saved.next.length !== 2 || !Array.isArray(saved.boarding) || !Array.isArray(saved.entering) ||
       !Number.isFinite(saved.clock) || saved.clock < 0 ||
@@ -246,7 +246,7 @@ export function loadTraffic(level, saved, places) {
   const repair = walk => ({ ...walk, path: pathOf(walk.path.points) })
   state.boarding = state.boarding.map(repair)
   state.entering = state.entering.map(repair)
-  if (saved.routeVersion === 5) {
+  if (saved.routeVersion !== ROUTE_VERSION) {
     state.entering = state.entering.map(walk => {
       const path = enteringPath(walk.side, walk.id, walk.seat, level.district)
       return { ...walk, path, start: walk.start + (walk.path.distance - path.distance) / FEEDER_SPEED }

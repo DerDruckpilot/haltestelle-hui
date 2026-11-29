@@ -13,17 +13,29 @@ export const DISTRICTS = [
 export const districtArt = district => 'art/panoramen/' + district.art + '.webp'
 export const districtCenter = district => 'art/kreisel/' + district.art + '.webp'
 
-// The sky tint follows each panorama. The platform stone picks up its foreground paving.
+// The platform stone follows the panorama. The edge color continues the asphalt outside the viewport.
 export const STATION_PALETTES = [
-  ['#086fd4', '#d9ae98', '#f4d2ad', '#226052'],
-  ['#428bcf', '#e0ba88', '#ffdda1', '#a24d36'],
-  ['#3174c5', '#a9b9dc', '#dce6f6', '#4a55a4'],
-  ['#182a7e', '#7b729f', '#d7c0ac', '#41376f'],
-  ['#455f8c', '#708ba1', '#b7d6db', '#2d5772'],
-  ['#608cc6', '#b88e63', '#ebbd86', '#763e2d'],
-  ['#a13f39', '#886b5e', '#cf9b80', '#763a33'],
-  ['#12768e', '#9eb7c8', '#d9e9ef', '#235a70'],
-].map(([sky, stone, curb, canopy]) => ({ sky, stone, curb, canopy }))
+  ['#086fd4', '#d9ae98', '#f4d2ad', '#226052', '#262d2b'],
+  ['#428bcf', '#e0ba88', '#ffdda1', '#a24d36', '#302e2b'],
+  ['#3174c5', '#a9b9dc', '#dce6f6', '#4a55a4', '#29364d'],
+  ['#182a7e', '#7b729f', '#d7c0ac', '#41376f', '#282b46'],
+  ['#455f8c', '#708ba1', '#b7d6db', '#2d5772', '#253443'],
+  ['#608cc6', '#b88e63', '#ebbd86', '#763e2d', '#312b29'],
+  ['#a13f39', '#886b5e', '#cf9b80', '#763a33', '#30282c'],
+  ['#12768e', '#9eb7c8', '#d9e9ef', '#235a70', '#243944'],
+].map(([sky, stone, curb, canopy, edge]) => ({ sky, stone, curb, canopy, edge }))
+
+// Outlines in the original panorama's coordinates. These corners are in front of the feeder paths.
+export const FOREGROUND_OUTLINES = [
+  '0% 63%, 5% 65%, 9% 70%, 9% 74%, 7% 80%, 12% 84%, 14% 92%, 15% 100%, 84% 100%, 88% 90%, 90% 84%, 92% 78%, 91% 73%, 94% 67%, 100% 65%',
+  '0% 71%, 3% 74%, 4% 79%, 6% 83%, 7% 89%, 8% 100%, 92% 100%, 93% 89%, 96% 82%, 94% 77%, 97% 73%, 100% 72%',
+  '0% 81%, 3% 80%, 4% 77%, 6% 76%, 8% 80%, 8% 84%, 11% 88%, 13% 94%, 14% 100%, 86% 100%, 87% 94%, 90% 88%, 92% 84%, 92% 80%, 94% 77%, 96% 78%, 97% 81%, 100% 81%',
+  '0% 73%, 3% 77%, 4% 83%, 8% 84%, 10% 91%, 11% 100%, 89% 100%, 91% 90%, 94% 84%, 96% 83%, 97% 77%, 100% 74%',
+  '0% 74%, 4% 77%, 7% 82%, 7% 88%, 10% 92%, 11% 100%, 89% 100%, 91% 92%, 93% 88%, 93% 82%, 97% 77%, 100% 74%',
+  '0% 73%, 5% 75%, 8% 79%, 9% 86%, 11% 93%, 13% 100%, 88% 100%, 90% 91%, 91% 83%, 94% 76%, 100% 74%',
+  '0% 78%, 4% 79%, 6% 84%, 7% 91%, 9% 100%, 90% 100%, 93% 90%, 95% 83%, 100% 78%',
+  '0% 84%, 4% 88%, 8% 94%, 12% 100%, 88% 100%, 92% 94%, 96% 89%, 100% 85%',
+]
 
 // The pavement, walking lane, island, and inlay share each district's scene palette.
 export const COURSE_PALETTES = [

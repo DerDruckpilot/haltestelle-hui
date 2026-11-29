@@ -57,6 +57,30 @@ try {
   assert.ok(frame.controls >= 82)
   assert.equal(frame.veil, 'none')
   assert.equal(frame.filter, 'none')
+  for (const [width, height, top, bottom] of [[320, 568, 20, 0], [375, 667, 20, 0], [390, 844, 47, 34], [440, 884, 0, 34], [440, 956, 62, 34]]) {
+    await page.setViewportSize({ width, height })
+    await page.locator('.play-stage').evaluate((stage, insets) => {
+      stage.style.setProperty('--game-safe-top', insets[0] + 'px')
+      stage.style.setProperty('--game-safe-bottom', insets[1] + 'px')
+      window.dispatchEvent(new Event('resize'))
+    }, [top, bottom])
+    const layout = await page.evaluate(() => {
+      const panorama = document.querySelector('.park-horizon').getBoundingClientRect()
+      const foreground = document.querySelector('.park-foreground img').getBoundingClientRect()
+      return {
+        bottom: document.querySelector('.field').getBoundingClientRect().bottom,
+        undo: document.querySelector('.game-foot button').getBoundingClientRect().bottom,
+        backdrop: [panorama.x, panorama.y, panorama.width, panorama.height],
+        foreground: [foreground.x, foreground.y, foreground.width, foreground.height],
+        outside: getComputedStyle(document.body).backgroundColor,
+      }
+    })
+    assert.equal(layout.bottom, height)
+    assert.ok(layout.undo <= height - bottom)
+    assert.deepEqual(layout.backdrop, [0, 0, width, width * .75])
+    assert.deepEqual(layout.foreground, layout.backdrop)
+    assert.equal(layout.outside, 'rgb(38, 45, 43)')
+  }
 
   const dispatches = await page.evaluate(ids => {
     for (const id of ids) document.querySelector('[data-bus="' + id + '"]').click()

@@ -3,7 +3,7 @@ import test from 'node:test'
 import { blockers, getLevel, LEVELS, mysteryHidden, onBoard, VEHICLES } from '../src/game.js'
 import { balance, buyPlace, defaults, nextLevel, placesFor, readData, writeData } from '../src/storage.js'
 import { copyTraffic, createTraffic, dispatch, freeBay, loadTraffic, serializeTraffic, settleTraffic, tickTraffic, trafficHint } from '../src/traffic.js'
-import { BAY_COUNT, BAY_DOOR_Z, BOARDING_SPEED, FEEDER_SPEED, RING_LANES, RING_SIZE, ROUTE_VERSION, TERMINAL, boardingPath, canBoard, enteringPath, feederWalk, pathOf, ringBoundary, ringPosition } from '../src/walkway.js'
+import { APRON_EDGE, BAY_COUNT, BAY_DOOR_Z, BOARDING_SPEED, FEEDER_SPEED, LOT_REAR, RING_LANES, RING_SIZE, ROUTE_VERSION, TERMINAL, boardingPath, canBoard, enteringPath, feederWalk, pathOf, projectGround, ringBoundary, ringPosition, sceneBounds } from '../src/walkway.js'
 
 test('all 40 levels can be won with the planned spaces while people circulate and refill from both sides', () => {
   assert.equal(LEVELS.length, 40)
@@ -120,7 +120,7 @@ test('the eight course shapes feed walkers into the ring and lead them out towar
     for (const side of [0, 1]) {
       const entrance = feederWalk(side, district).points.at(-1)
       assert.ok(side ? entrance.x > 6 : entrance.x < -6)
-      assert.ok(Math.abs(entrance.z - TERMINAL.z) < .5)
+      assert.ok(entrance.z < TERMINAL.z - 1)
     }
     for (let lane = 0; lane < RING_LANES; lane++) {
       assert.ok(ringPosition(lane + RING_SIZE / 2, 0, {}, RING_SIZE, district).z < TERMINAL.z)
@@ -139,6 +139,17 @@ test('the eight course shapes feed walkers into the ring and lead them out towar
     }
   }
   assert.equal(new Set(shapes).size, 8)
+})
+
+test('portrait framing joins the panorama to the platform and leaves room for the bottom controls', () => {
+  for (const [width, height, bottom] of [[320, 568, 0], [375, 667, 0], [390, 844, 34], [430, 860, 34], [440, 956, 34]]) {
+    const frame = sceneBounds(width, height, bottom)
+    const seam = projectGround(0, .012, APRON_EDGE, frame).y * height / 100
+    const lotEnd = projectGround(0, .012, LOT_REAR + .38, frame).y * height / 100
+    assert.ok(Math.abs(seam - frame.panorama) < 1e-6)
+    assert.ok(frame.panorama <= width * .75)
+    assert.ok(height - lotEnd >= Math.max(bottom, 12) + 60)
+  }
 })
 
 test('three vehicles reserve different bays before arrival while a fourth has to wait', () => {

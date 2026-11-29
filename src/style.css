@@ -236,10 +236,11 @@ h1, h2 { font-family: var(--display); }
 html:has(body[data-page='game']), body[data-page='game'] {
   overflow: hidden;
   overscroll-behavior: none;
-  background: var(--game-sky, #173e4d);
+  background: var(--game-edge, #101e25);
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
 }
+body[data-page='game'] { min-height: 100%; }
 body[data-page='game'] #screen { min-height: 0; }
 .play-stage {
   --game-safe-top: env(safe-area-inset-top, 0px);
@@ -250,7 +251,7 @@ body[data-page='game'] #screen { min-height: 0; }
   width: min(590px, 100%);
   margin-inline: auto;
   color: #fffaf0;
-  background: var(--game-sky, #173e4d);
+  background: var(--game-edge, #101e25);
   isolation: isolate;
   overflow: hidden;
 }
@@ -287,7 +288,7 @@ body[data-page='game'] #screen { min-height: 0; }
   text-align: center;
   padding: 2px 3px 0;
   color: #fffaf0;
-  text-shadow: 0 2px 1px var(--theme-base), 0 0 12px #071927, 0 2px 16px #142b33;
+  text-shadow: 0 1px 2px #11212c, 0 2px 5px #101e25;
 }
 .game-heading p {
   display: flex;
@@ -330,24 +331,23 @@ body[data-page='game'] #screen { min-height: 0; }
   position: absolute;
   inset: 0;
   container-type: size;
-  background: linear-gradient(var(--game-sky, #173e4d) 0 var(--panorama-depth, 43%), var(--theme-road) 0);
+  background: linear-gradient(var(--game-sky, #173e4d) 0 var(--panorama-depth, 39%), var(--game-edge, #101e25) 0);
   overflow: hidden;
   touch-action: none;
   user-select: none;
   -webkit-touch-callout: none;
 }
 .field:focus-visible { outline: 2px solid var(--theme-rim); outline-offset: -2px; }
-.field .world > canvas { position: relative; z-index: 1; }
-.park-horizon {
+.field .world { z-index: 1; }
+.park-layer {
   position: absolute;
-  z-index: 0;
   inset: 0 0 auto;
-  width: 100%;
   height: calc(var(--panorama-depth, 43%) + 2px);
-  object-fit: cover;
-  object-position: center 57%;
+  overflow: hidden;
   pointer-events: none;
 }
+.park-layer img { display: block; width: 100%; height: auto; aspect-ratio: 4 / 3; }
+.park-foreground { z-index: 2; }
 .field-legend {
   position: absolute;
   top: 7%;
