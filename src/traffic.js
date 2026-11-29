@@ -1,4 +1,4 @@
-import { blockers, onBoard, remaining } from './game.js'
+import { blockers, busSections, closedGate, onBoard, remaining } from './game.js'
 import { BAY_COUNT, BOARDING_SPEED, FEEDER_SPEED, RING_SIZE, ROUTE_VERSION, boardingPath, canBoard, enteringPath, mergeIn, pathOf, ringPosition } from './walkway.js'
 
 export const START_PLACES = 3
@@ -21,7 +21,7 @@ export function createTraffic(level, places = START_PLACES, legacy) {
     mask: legacy?.mask ?? (1n << BigInt(level.count)) - 1n,
     boarded, places: openLimit(Math.max(places, prior.length)), parked, ring, clock: 0,
     next: [boarded + size, boarded + size + 1],
-    boarding: [], entering: [], result: 'playing', routeVersion: ROUTE_VERSION,
+    boarding: [], entering: [], openedGates: 0, result: 'playing', routeVersion: ROUTE_VERSION,
   }
 }
 
@@ -32,10 +32,16 @@ export function dispatch(level, state, id) {
   if (!bus || state.result !== 'playing' || !onBoard(state, id)) return { reason: 'unavailable' }
   const blocked = blockers(level, state, bus)
   if (blocked.length) return { reason: 'blocked', blocked: blocked.map(item => item.id) }
+  const gate = closedGate(level, state, bus)
+  if (gate) return { reason: 'gate', gate: gate.id }
   const slot = freeBay(state)
   if (slot < 0) return { reason: 'full' }
   state.mask &= ~bit(id)
   state.parked[slot] = { id, left: bus.seats, reserved: 0, arriving: true }
+  if (bus.sections) {
+    state.parked[slot].leftBySection = bus.sections.map(section => section.seats)
+    state.parked[slot].reservedBySection = bus.sections.map(() => 0)
+  }
   return { slot }
 }
 
@@ -47,23 +53,46 @@ function nextSide(level, state, seat) {
 }
 
 const available = bay => bay && !bay.arriving && bay.left > bay.reserved
-const colorOf = (level, bay) => level.buses[bay.id].color
+function seatSection(level, bay, color) {
+  if (!available(bay)) return -1
+  if (!bay.leftBySection) return level.buses[bay.id].color === color ? 0 : -1
+  return level.buses[bay.id].sections.findIndex((section, index) =>
+    section.color === color && bay.leftBySection[index] > bay.reservedBySection[index])
+}
+
+function boardPassenger(level, state, events, slot, section, booked) {
+  const bay = state.parked[slot]
+  bay.left--
+  if (booked) bay.reserved--
+  if (bay.leftBySection) {
+    bay.leftBySection[section]--
+    if (booked) bay.reservedBySection[section]--
+  }
+  events.boarded++
+  if (!events.boardingSlots.includes(slot)) events.boardingSlots.push(slot)
+  if (bay.left) return
+  const bus = level.buses[bay.id]
+  events.departures.push({ id: bus.id, slot, keys: bus.keys })
+  for (const key of bus.keys ?? []) state.openedGates |= 1 << key
+  state.parked[slot] = null
+}
 const arrived = (walk, time, speed) => walk.start + walk.path.distance / speed <= time
 
 function status(level, state) {
   if (state.boarded === level.queue.length) return 'won'
-  if (freeBay(state) >= 0 && state.mask !== 0n) return 'playing'
+  const emptyBay = freeBay(state) >= 0 && state.mask !== 0n
+  if (emptyBay && !(level.gates?.length)) return 'playing'
   if (state.boarding.length || state.entering.length || state.parked.some(bay => bay?.arriving)) return 'playing'
-  const colors = new Set(state.parked.filter(available).map(bay => colorOf(level, bay)))
-  if (state.ring.some(id => id !== noRider && colors.has(level.queue[id]))) return 'playing'
+  if (state.ring.some(id => id !== noRider && state.parked.some(bay => seatSection(level, bay, level.queue[id]) >= 0))) return 'playing'
   if (state.ring.includes(noRider) && state.next.some(id => id < level.queue.length)) return 'playing'
+  if (emptyBay && remaining(level, state).some(bus => !closedGate(level, state, bus) && !blockers(level, state, bus).length)) return 'playing'
   return 'lost'
 }
 
 export function tickTraffic(level, state, elapsed) {
   if (state.result !== 'playing') return null
   state.clock += elapsed
-  const events = { boarded: 0, departures: [] }
+  const events = { boarded: 0, departures: [], boardingSlots: [] }
   let changed = false
   const onTheWay = []
   for (const walk of state.boarding) {
@@ -71,15 +100,8 @@ export function tickTraffic(level, state, elapsed) {
       onTheWay.push(walk)
       continue
     }
-    const bay = state.parked[walk.slot]
-    bay.reserved--
-    bay.left--
+    boardPassenger(level, state, events, walk.slot, walk.section ?? 0, true)
     state.boarded++
-    events.boarded++
-    if (bay.left === 0) {
-      events.departures.push({ id: bay.id, slot: walk.slot })
-      state.parked[walk.slot] = null
-    }
     changed = true
   }
   state.boarding = onTheWay
@@ -105,10 +127,13 @@ export function tickTraffic(level, state, elapsed) {
         ringPosition(seat, state.clock, point, state.ring.length, level.district)
         if (!canBoard(point)) continue
         const color = level.queue[id]
-        const slot = state.parked.findIndex(bay => available(bay) && colorOf(level, bay) === color)
+        const slot = state.parked.findIndex(bay => seatSection(level, bay, color) >= 0)
         if (slot < 0) continue
-        state.parked[slot].reserved++
-        state.boarding.push({ id, slot, start: state.clock, path: boardingPath(point, slot) })
+        const bay = state.parked[slot]
+        const section = seatSection(level, bay, color)
+        bay.reserved++
+        if (bay.reservedBySection) bay.reservedBySection[section]++
+        state.boarding.push({ id, slot, section, start: state.clock, path: boardingPath(point, slot) })
         state.ring[seat] = noRider
         changed = true
       } else if (id === noRider && feed && !merging.has(seat)) {
@@ -133,27 +158,20 @@ export function tickTraffic(level, state, elapsed) {
 
 export function copyTraffic(state) {
   return {
-    ...state, parked: state.parked.map(bay => bay && { ...bay }), ring: [...state.ring], next: [...state.next],
+    ...state, parked: state.parked.map(bay => bay && (bay.leftBySection
+      ? { ...bay, leftBySection: [...bay.leftBySection], reservedBySection: [...bay.reservedBySection] }
+      : { ...bay })), ring: [...state.ring], next: [...state.next],
     boarding: [...state.boarding], entering: [...state.entering],
   }
 }
 
 // Resolve future passages without animation for reduced motion and for testing possible moves.
 export function settleTraffic(level, state) {
-  const events = { boarded: 0, departures: [] }
+  const events = { boarded: 0, departures: [], boardingSlots: [] }
   for (const bay of state.parked) if (bay) bay.arriving = false
   for (const walk of state.entering) state.ring[walk.seat] = walk.id
   state.entering = []
-  for (const walk of state.boarding) {
-    const bay = state.parked[walk.slot]
-    bay.left--
-    bay.reserved--
-    events.boarded++
-    if (bay.left === 0) {
-      events.departures.push({ id: bay.id, slot: walk.slot })
-      state.parked[walk.slot] = null
-    }
-  }
+  for (const walk of state.boarding) boardPassenger(level, state, events, walk.slot, walk.section ?? 0, true)
   state.boarding = []
   let changing
   do {
@@ -167,17 +185,11 @@ export function settleTraffic(level, state) {
         changing = true
       }
       const color = level.queue[state.ring[seat]]
-      const slot = state.parked.findIndex(bay => available(bay) && colorOf(level, bay) === color)
+      const slot = state.parked.findIndex(bay => seatSection(level, bay, color) >= 0)
       if (slot < 0) continue
-      const bay = state.parked[slot]
       state.ring[seat] = noRider
-      bay.left--
-      events.boarded++
+      boardPassenger(level, state, events, slot, seatSection(level, state.parked[slot], color), false)
       changing = true
-      if (bay.left === 0) {
-        events.departures.push({ id: bay.id, slot })
-        state.parked[slot] = null
-      }
     }
   } while (changing)
   state.boarded += events.boarded
@@ -190,7 +202,7 @@ export function trafficHint(level, current) {
   function search(state) {
     if (state.result === 'won') return []
     if (state.result === 'lost' || seen.size >= 2500) return null
-    const key = [state.mask, state.parked.map(bay => bay ? bay.id + '/' + bay.left : '-'), state.next, state.ring].join(':')
+    const key = [state.mask, state.openedGates, state.parked.map(bay => bay ? bay.id + '/' + (bay.leftBySection ?? bay.left) : '-'), state.next, state.ring].join(':')
     if (seen.has(key)) return null
     seen.add(key)
     for (const bus of remaining(level, state)) {
@@ -232,15 +244,36 @@ export function loadTraffic(level, saved, places) {
         walk.seat >= 0 && walk.seat < size && (walk.side === 0 || walk.side === 1))) return null
   const mask = BigInt(saved.mask)
   if (mask >= 1n << BigInt(level.count)) return null
-  const state = copyTraffic({ ...saved, mask })
+  const openedGates = saved.openedGates ?? 0
+  if (!Number.isInteger(openedGates) || openedGates < 0 || openedGates >= 1 << (level.gates?.length ?? 0)) return null
+  for (const bay of saved.parked.filter(Boolean)) {
+    const bus = level.buses[bay.id]
+    if (!bus.sections) {
+      if (bay.leftBySection != null || bay.reservedBySection != null) return null
+      continue
+    }
+    if (bay.leftBySection?.length !== bus.sections.length || bay.reservedBySection?.length !== bus.sections.length ||
+        !Array.isArray(bay.leftBySection) || !Array.isArray(bay.reservedBySection) ||
+        !bus.sections.every((section, index) => Number.isInteger(bay.leftBySection[index]) && bay.leftBySection[index] >= 0 &&
+          bay.leftBySection[index] <= section.seats && Number.isInteger(bay.reservedBySection[index]) &&
+          bay.reservedBySection[index] >= 0 && bay.reservedBySection[index] <= bay.leftBySection[index]) ||
+        bay.leftBySection.reduce((sum, value) => sum + value, 0) !== bay.left ||
+        bay.reservedBySection.reduce((sum, value) => sum + value, 0) !== bay.reserved) return null
+  }
+  const state = copyTraffic({ ...saved, mask, openedGates })
   const parkedIds = new Set()
   for (let slot = 0; slot < state.parked.length; slot++) {
     const bay = state.parked[slot]
     if (!bay) continue
-    if (parkedIds.has(bay.id) || onBoard(state, bay.id) ||
-        state.boarding.filter(walk => walk.slot === slot).length !== bay.reserved) return null
+    const walks = state.boarding.filter(walk => walk.slot === slot)
+    const sections = busSections(level.buses[bay.id])
+    if (parkedIds.has(bay.id) || onBoard(state, bay.id) || walks.length !== bay.reserved ||
+        walks.some(walk => sections[walk.section ?? 0]?.color !== level.queue[walk.id]) ||
+        bay.reservedBySection?.some((count, index) => walks.filter(walk => walk.section === index).length !== count)) return null
     parkedIds.add(bay.id)
   }
+  if (level.gates?.some(gate => Boolean(openedGates & (1 << gate.id)) ===
+      (onBoard(state, gate.keyBus) || parkedIds.has(gate.keyBus)))) return null
   if (remaining(level, state).reduce((sum, bus) => sum + bus.seats, 0) +
       state.parked.reduce((sum, bay) => sum + (bay?.left || 0), 0) !== level.queue.length - state.boarded) return null
   const repair = walk => ({ ...walk, path: pathOf(walk.path.points) })

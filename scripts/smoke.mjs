@@ -39,7 +39,7 @@ for (const [engine, options, device, name] of launch) {
     await page.locator('.depot-art').evaluate(img => img.decode())
     await page.waitForFunction(() => navigator.serviceWorker.controller?.state === 'activated')
     await button('Level wählen').click()
-    assert.equal(await page.locator('.route-stop').count(), 40)
+    assert.equal(await page.locator('.route-stop').count(), 60)
     assert.equal(await page.locator('.route-stop:enabled').count(), 1)
     await button(/^Level 1,/).click()
     if (device.hasTouch) await page.addStyleTag({ content: '.play-stage { --game-safe-top: 62px; --game-safe-bottom: 34px }' })

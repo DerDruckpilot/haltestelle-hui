@@ -4,7 +4,7 @@ import {
   Map as MapIcon, Music2, Pause, Play, RotateCcw, Settings2, Smartphone, Sparkles,
   Star, Sun, Triangle, Undo2, Users, Volume2, X, Zap, Wind,
 } from 'lucide'
-import { COLORS, CURRENT_LAYOUT, DIRECTIONS, DISTRICTS, getLevel, LEVELS, MYSTERY_INK, mysteryHidden, remaining, VEHICLES } from './game.js'
+import { blockers, busSections, closedGate, COLORS, CURRENT_LAYOUT, DIRECTIONS, DISTRICTS, gateLabel, getLevel, LEVELS, MYSTERY_INK, mysteryHidden, onBoard, remaining, VEHICLES } from './game.js'
 import { STATION_PALETTES, districtArt, districtCenter } from './districts.js'
 import { AVATARS, balance, buyPlace, cleared, nextLevel, placesFor, readData, writeData } from './storage.js'
 import { LEVEL_COINS, PLACE_PRICES, START_PLACES, copyTraffic, createTraffic, dispatch, freeBay, loadTraffic, serializeTraffic, settleTraffic, tickTraffic, trafficHint } from './traffic.js'
@@ -67,6 +67,9 @@ let lastHaptic = -Infinity
 let playbackRate = 1
 let heldPointer
 let holdTimer
+let previewId
+let previewTimer
+let suppressBusClick
 
 function tempo(rate) {
   playbackRate = rate
@@ -77,19 +80,65 @@ function tempo(rate) {
 function releaseTempo(event) {
   if (event?.pointerId != null && heldPointer?.id !== event.pointerId) return
   clearTimeout(holdTimer)
+  if (heldPointer?.bus != null && heldPointer.bus === previewId) {
+    if (event?.type === 'pointerup') {
+      suppressBusClick = { id: heldPointer.bus, until: performance.now() + 500 }
+      previewTimer = setTimeout(clearRoute, 900)
+    } else clearRoute()
+  } else if (!event || event.type === 'blur' || event.type === 'pagehide') clearRoute()
   heldPointer = undefined
   tempo(1)
 }
 
+function clearRoute() {
+  clearTimeout(previewTimer)
+  previewId = undefined
+  document.querySelector('.route-preview')?.replaceChildren()
+  document.querySelectorAll('.route-blocker, .route-source').forEach(item => item.classList.remove('route-blocker', 'route-source'))
+}
+
+function showRoute(id) {
+  if (!onBoard(round.state, id)) return
+  previewId = id
+  const { level, state } = round
+  const bus = level.buses[id]
+  const origin = document.querySelector('[data-bus="' + id + '"]')
+  if (!origin) return
+  origin.classList.add('route-source')
+  const obstructions = blockers(level, state, bus)
+  for (const item of obstructions) document.querySelector('[data-bus="' + item.id + '"]')?.classList.add('route-blocker')
+  const gate = closedGate(level, state, bus)
+  if (gate) document.querySelector('[data-gate="' + gate.id + '"]')?.classList.add('route-blocker')
+  const direction = DIRECTIONS[bus.direction]
+  const x = parseFloat(origin.style.left)
+  const y = parseFloat(origin.style.top)
+  const dx = direction.x
+  const dy = direction.y * fieldFrame.width / fieldFrame.height
+  const stretch = Math.min(dx === 0 ? Infinity : ((dx > 0 ? 96 : 4) - x) / dx, dy === 0 ? Infinity : ((dy > 0 ? 90 : 50) - y) / dy)
+  const [a, b] = world?.previewLine(bus) ?? [{ x, y }, { x: x + stretch * dx, y: y + stretch * dy }]
+  const blocked = Boolean(gate || obstructions.length)
+  document.querySelector('.route-preview').innerHTML = '<svg aria-hidden="true"><line x1="' + a.x + '%" y1="' + a.y +
+    '%" x2="' + b.x + '%" y2="' + b.y + '%" class="' + (blocked ? 'obstructed' : '') + '"/><circle cx="' +
+    b.x + '%" cy="' + b.y + '%" r="4" class="' + (blocked ? 'obstructed' : '') + '"/></svg>'
+}
+
 function startTempo(event) {
   const field = event.target.closest('.field')
-  if (!field || event.button !== 0 || !event.isPrimary || event.target.closest('[data-action]') ||
+  const action = event.target.closest('[data-action]')
+  if (!field || event.button !== 0 || !event.isPrimary || (action && action.dataset.action !== 'bus') ||
       modal || round?.state.result !== 'playing' || heldPointer) return
-  heldPointer = { id: event.pointerId, x: event.clientX, y: event.clientY }
+  clearRoute()
+  suppressBusClick = undefined
+  const bus = action ? +action.dataset.bus : undefined
+  heldPointer = { id: event.pointerId, x: event.clientX, y: event.clientY, bus }
   holdTimer = setTimeout(() => {
+    if (bus != null) {
+      showRoute(bus)
+      return
+    }
     tempo(2)
     try { field.setPointerCapture(event.pointerId) } catch { /* synthetic pointers may lack capture */ }
-  }, 220)
+  }, bus == null ? 220 : 360)
 }
 
 function decodeArtwork(url) {
@@ -113,6 +162,21 @@ function loadGameRenderer() {
 }
 
 const centerArtUrl = district => new URL(import.meta.env.BASE_URL + districtCenter(district), document.baseURI).href
+let preparedLevel
+function prepareLevel(id) {
+  if (!LEVELS[id - 1]) return
+  if (preparedLevel?.id === id) return preparedLevel.promise
+  const district = DISTRICTS[LEVELS[id - 1].district]
+  const promise = Promise.all([loadGameRenderer(), decodeArtwork(themeArtUrl(district)), decodeArtwork(centerArtUrl(district))]).then(([renderer]) => {
+    const level = getLevel(id)
+    renderer.warmVehicleForms(new Set(level.buses.map(bus => bus.type)))
+  })
+  preparedLevel = { id, promise }
+  promise.catch(() => { if (preparedLevel?.promise === promise) preparedLevel = undefined })
+  return promise
+}
+
+const whenIdle = callback => window.requestIdleCallback ? window.requestIdleCallback(callback, { timeout: 800 }) : setTimeout(callback, 100)
 
 app.addEventListener('pointerdown', startTempo)
 window.addEventListener('pointermove', event => {
@@ -124,7 +188,7 @@ for (const name of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur', 
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden) releaseTempo() })
 app.addEventListener('contextmenu', event => {
-  if (heldPointer && event.target.closest('.field')) event.preventDefault()
+  if (event.target.closest('.field')) event.preventDefault()
 })
 app.addEventListener('keydown', event => {
   if (event.code === 'Space' && event.target.matches('.field') && !modal && round.state.result === 'playing') {
@@ -233,7 +297,8 @@ function gameScreen() {
     '<div class="park-layer"><img class="park-horizon" src="' + artwork + '" alt="" fetchpriority="high"></div>' +
     '<div id="world" class="world"></div>' +
     '<div class="field-legend"><span>Fahrgastring</span><span>Bahnsteige</span></div>' +
-    '<div id="board" class="board" aria-label="Fahrzeuge und Stellplätze"><div id="vehicle-targets"></div><div id="bay-targets"></div></div></section>' +
+    '<div id="board" class="board" aria-label="Fahrzeuge und Stellplätze"><div class="route-preview"></div>' +
+    '<div id="vehicle-targets"></div><div id="bay-targets"></div><div id="gate-labels"></div><div id="departure-effects" aria-hidden="true"></div></div></section>' +
     '<header class="game-head">' + iconControl('game-levels', 'Levelübersicht', 'map') +
     '<div class="game-heading"><p>' + icon(district.icon, 14) + ' Level ' + round.level.id + '</p><h1>' + round.level.name + '</h1>' +
     '<div id="game-status" class="game-status"><span class="sr-only">Guthaben <b id="coin-balance"></b> Münzen</span>' +
@@ -270,6 +335,7 @@ function mount(nextPage) {
   if (page === 'game' && nextPage !== 'game') persistRound()
   cancelAnimationFrame(gameFrame)
   releaseTempo()
+  clearRoute()
   lastTick = 0
   page = nextPage
   const id = ++renderId
@@ -296,14 +362,9 @@ function mount(nextPage) {
     window.scrollTo(0, 0)
     const warmNext = () => {
       if (renderId !== id) return
-      const level = getLevel(profile().run?.id ?? nextLevel(profile()))
-      const upcoming = DISTRICTS[level.district]
-      loadGameRenderer().catch(() => {})
-      decodeArtwork(themeArtUrl(upcoming))
-      decodeArtwork(centerArtUrl(upcoming))
+      prepareLevel(profile().run?.id ?? nextLevel(profile()))
     }
-    if (window.requestIdleCallback) window.requestIdleCallback(warmNext)
-    else setTimeout(warmNext, 170)
+    whenIdle(warmNext)
     return
   }
   window.scrollTo(0, 0)
@@ -347,6 +408,7 @@ function gameText() {
   if (feedback) return feedback
   if (round.state.boarding.length) return 'Fahrgäste gehen zu ihren Fahrzeugen.'
   if (!round.history.length && round.level.plannedPlaces > round.state.places) return round.level.plannedPlaces + ' Stellplätze empfohlen.'
+  if (!round.history.length && round.level.gates?.length) return 'Voller Schlüsselbus öffnet seine Schranke.'
   if (!round.history.length && round.level.id <= 4) return 'Freie Fläche halten für 2× Tempo.'
   return 'Dachpfeile zeigen die Ausfahrt.'
 }
@@ -358,22 +420,31 @@ function updateGame(vehiclesChanged = true) {
   document.querySelector('.bay-occupancy').textContent = state.parked.filter(Boolean).length + '/' + state.places + ' belegt'
   document.querySelector('#boarded-number').textContent = state.boarded
   document.querySelector('.passenger-progress .mini-progress i').style.width = state.boarded / level.queue.length * 100 + '%'
+  let route
   if (vehiclesChanged) {
+    route = previewId != null && onBoard(state, previewId) ? previewId : undefined
+    clearRoute()
     document.querySelector('#vehicle-targets').innerHTML = remaining(level, state).map(bus => {
       const hidden = mysteryHidden(level, state, bus)
       const color = hidden ? MYSTERY_INK : COLORS[bus.color]
+      const back = !hidden && bus.sections ? COLORS[bus.sections[1].color] : undefined
+      const keys = bus.keys?.map(gateLabel).join(', ')
       return '<button type="button" data-action="bus" data-bus="' + bus.id +
         '" class="bus-target' + (hidden ? ' mystery' : '') + (hintId === bus.id ? ' hinted' : '') + (blockedIds.includes(bus.id) ? ' blocked' : '') +
-        '" style="--bus-color:' + color.hex + ';--bus-ink:' + color.dark + '" aria-label="' + color.name + ', ' +
-        VEHICLES[bus.type].name + ', Richtung ' + DIRECTIONS[bus.direction].name + '">' +
+        '" style="--bus-color:' + color.hex + ';--bus-ink:' + color.dark + (back ? ';--bus-back:' + back.hex : '') +
+        '" aria-label="' + color.name + (back ? ' und ' + back.name : '') + ', ' +
+        VEHICLES[bus.type].name + ', Richtung ' + DIRECTIONS[bus.direction].name + (keys ? ', Schlüssel für Schranke ' + keys : '') + '">' +
         '<span class="bus-fallback">' + icon(bus.direction, 19) + (hidden || profile().settings.symbols ? icon(color.mark, 13) : '') +
-        '</span></button>'
+        '</span>' + (keys ? '<span class="gate-key" aria-hidden="true">' + keys + '</span>' : '') + '</button>'
     }).join('')
+    document.querySelector('#gate-labels').innerHTML = (level.gates ?? []).filter(gate => !(state.openedGates & (1 << gate.id))).map(gate =>
+      '<span class="gate-label" data-gate="' + gate.id + '" aria-label="Geschlossene Schranke ' + gateLabel(gate.id) + '">' + gateLabel(gate.id) + '</span>').join('')
   }
   const bays = document.querySelector('#bay-targets')
   state.parked.forEach((bus, index) => {
     const locked = index >= state.places
-    const stamp = locked ? 'locked' : bus ? bus.id + '/' + bus.left + '/' + bus.arriving : 'free'
+    const farewell = !bus && round.farewells.has(index)
+    const stamp = locked ? 'locked' : bus ? bus.id + '/' + bus.left + '/' + bus.arriving : farewell ? 'farewell' : 'free'
     const old = bays.children[index]
     if (old?.dataset.stamp === stamp) return
     let html
@@ -383,21 +454,26 @@ function updateGame(vehiclesChanged = true) {
         '" aria-label="Weiteren Stellplatz freischalten, ' + price +
         ' Münzen">' + icon('plus', 22) + '</button>'
     } else {
-      const item = level.buses[bus?.id]
-      const color = COLORS[item?.color]
-      const available = bus ? bus.left + (bus.left === 1 ? ' Fahrgast fehlt' : ' Fahrgäste fehlen') : ''
-      html = '<span class="slot-label' + (bus ? ' occupied' : '') + '" data-slot="' + index + '" aria-label="' +
-        (bus ? color.name + ' · ' + (bus.arriving ? 'Fahrzeug unterwegs' : available) : 'Freier Stellplatz') +
-        '" title="' + (bus ? available : 'Frei') +
-        '" style="' + (color ? '--slot:' + color.light + ';--slot-bright:' + color.hex + ';--slot-ink:' + color.dark : '') + '">' +
-        (bus ? '<span class="' + (bus.arriving ? 'bay-on-way' : 'bay-seat-count') + '" aria-hidden="true">' +
-          (bus.arriving ? '…' : bus.left) + '</span>' : '') + '</span>'
+      const sections = bus ? busSections(level.buses[bus.id]) : []
+      const seats = sections.map((section, i) => ({ color: COLORS[section.color], left: bus.leftBySection?.[i] ?? bus.left }))
+      const available = seats.map(({ color, left }) => color.name + ' ' + left + ' frei').join(', ')
+      html = '<span class="slot-label' + (bus ? ' occupied' : '') + (farewell ? ' farewell' : '') + '" data-slot="' + index + '" aria-label="' +
+        (bus ? (bus.arriving ? 'Fahrzeug unterwegs, ' : '') + available : farewell ? 'Gute Fahrt!' : 'Freier Stellplatz') +
+        '" title="' + (bus ? available : farewell ? 'Gute Fahrt!' : 'Frei') + '">' +
+        (farewell ? '<span class="bay-farewell">' + icon('check', 12) + ' Gute Fahrt!</span>' : '') +
+        seats.map(({ color, left }) => '<span class="bay-seat-count' + (bus.arriving ? ' bay-on-way' : '') +
+          '" style="--slot:' + color.light + ';--slot-bright:' + color.hex + ';--slot-ink:' + color.dark +
+          '" aria-hidden="true">' + icon(color.mark, 12) + (bus.arriving ? '…' : left) + '</span>').join('') + '</span>'
     }
     if (old) old.outerHTML = html
     else bays.insertAdjacentHTML('beforeend', html)
     bays.children[index].dataset.stamp = stamp
   })
   positionBoard(world, vehiclesChanged)
+  if (route != null) {
+    showRoute(route)
+    if (heldPointer?.bus !== route) previewTimer = setTimeout(clearRoute, 900)
+  }
   document.querySelector('#field-note').textContent = gameText()
   document.querySelector('[data-action="undo"]').disabled = pendingArrivals(state) || !round.history.length
 }
@@ -439,6 +515,16 @@ function positionBoard(view, vehiclesChanged = true) {
     slot.style.left = toPercent(pos.x)
     slot.style.top = toPercent(pos.y)
   }
+  for (const label of board.querySelectorAll('[data-gate]')) {
+    const gate = level.gates[+label.dataset.gate]
+    const x = (gate.cell % level.width - (level.width - 1) / 2) * cellX
+    const z = LOT_Z + (Math.floor(gate.cell / level.width) - (level.height - 1) / 2) * cellZ
+    const point = view?.gatePoint(gate)
+    if (point) point.y += .32
+    const pos = point ? view.project(point) : projectGround(x, .345, z, frame)
+    label.style.left = toPercent(pos.x)
+    label.style.top = toPercent(pos.y)
+  }
 }
 
 function begin(id, resume = false) {
@@ -449,7 +535,7 @@ function begin(id, resume = false) {
   const places = placesFor(player)
   const state = loadTraffic(level, run?.traffic, places) ?? createTraffic(level, places)
   const history = (run?.undo ?? []).map(item => loadTraffic(level, item, places)).filter(Boolean)
-  round = { level, state, history, helps: run?.helps ?? 0, wave: 0 }
+  round = { level, state, history, helps: run?.helps ?? 0, wave: 0, farewells: new Map() }
   feedback = ''
   hintId = null
   blockedIds = []
@@ -505,9 +591,10 @@ function stepGame(time) {
     const step = Math.min(.075, remaining)
     const recent = tickTraffic(level, state, step)
     if (recent) {
-      events ??= { boarded: 0, departures: [] }
+      events ??= { boarded: 0, departures: [], boardingSlots: [] }
       events.boarded += recent.boarded
       for (const vehicle of recent.departures) events.departures.push(vehicle)
+      events.boardingSlots.push(...recent.boardingSlots)
     }
     remaining -= step
   }
@@ -519,6 +606,47 @@ function resolveTraffic() {
   handleTraffic(settleTraffic(round.level, round.state))
 }
 
+const spectacles = [
+  ['petals', '#ff9cbe', '#fff3ab'], ['beam', '#fff5ba', '#ff9e6f'],
+  ['ripple', '#b9e9ff', '#ffecef'], ['star', '#ffe099', '#ca9aff'],
+  ['crystal', '#89f4ff', '#d0a7ff'], ['leaves', '#ffd469', '#f58a43'],
+  ['embers', '#ff9b55', '#ffe290'], ['aurora', '#84ffd4', '#c59dff'],
+  ['lanterns', '#fff09f', '#b9fa7f'], ['spray', '#80f8f2', '#ffd680'],
+  ['cogs', '#f4b975', '#58ddd2'], ['bubbles', '#c5ffff', '#ff9fb0'],
+]
+
+function celebrateDeparture() {
+  const holder = document.querySelector('#departure-effects')
+  if (!holder || holder.childElementCount >= 2 || profile().settings.reduced || world?.quality > 0) return
+  const [kind, first, second] = spectacles[round.level.district]
+  const center = world?.celebrationPoint() ?? { x: 50, y: 30 }
+  const effect = document.createElement('div')
+  effect.className = 'departure-effect'
+  effect.dataset.effect = kind
+  effect.style.cssText = 'left:' + center.x + '%;top:' + center.y + '%;--first:' + first + ';--second:' + second +
+    ';--burst-time:' + (playbackRate === 2 ? 600 : 1200) + 'ms'
+  effect.innerHTML = Array.from({ length: kind === 'beam' || kind === 'aurora' ? 3 : 9 }, (_, index) => {
+    const angle = index * Math.PI * 2 / 9
+    return '<i style="--x:' + (Math.cos(angle) * 73).toFixed(1) + 'px;--y:' + (Math.sin(angle) * 51 - 24).toFixed(1) +
+      'px;--spin:' + index * 63 + 'deg;--delay:' + (index % 3) * 33 + 'ms"></i>'
+  }).join('')
+  holder.append(effect)
+  setTimeout(() => effect.remove(), 1300)
+}
+
+function departureBanners(departures) {
+  const current = round
+  for (const { slot } of departures) {
+    const ticket = {}
+    current.farewells.set(slot, ticket)
+    setTimeout(() => {
+      if (round !== current || current.farewells.get(slot) !== ticket) return
+      current.farewells.delete(slot)
+      if (page === 'game') updateGame(false)
+    }, 1550)
+  }
+}
+
 function handleTraffic(events) {
   const { state } = round
   const places = Math.max(placesFor(profile()), state.parked.findLastIndex(Boolean) + 1)
@@ -528,6 +656,8 @@ function handleTraffic(events) {
     round.chain = (state.clock - (round.lastDeparture ?? -Infinity) < 7 ? round.chain : 0) + events.departures.length
     round.lastDeparture = state.clock
     for (const departure of events.departures) world?.depart(departure)
+    departureBanners(events.departures)
+    celebrateDeparture()
     world?.updateState(state)
   }
   if (events.boarded) {
@@ -541,9 +671,17 @@ function handleTraffic(events) {
       lastHaptic = now
     }
     round.wave += events.boarded
-    feedback = events.departures.length && round.chain >= 2 ? round.chain + ' Abfahrten in Folge!'
+    const keys = events.departures.flatMap(departure => departure.keys ?? [])
+    feedback = keys.length ? 'Schranke ' + keys.map(gateLabel).join(', ') + ' ist offen.'
+      : events.departures.length && round.chain >= 2 ? round.chain + ' Abfahrten in Folge!'
       : '+' + round.wave + (round.wave === 1 ? ' Fahrgast an Bord!' : ' Fahrgäste an Bord!')
-    updateGame(false)
+    updateGame(Boolean(keys.length))
+    for (const slot of new Set(events.boardingSlots)) {
+      world?.flashDoor(slot)
+      const sign = document.querySelector('.slot-label.occupied[data-slot="' + slot + '"]')
+      if (!profile().settings.reduced) sign?.animate?.(
+        [{ filter: 'brightness(1.40)' }, { filter: 'brightness(1)' }], { duration: 230 })
+    }
     if (!profile().settings.reduced) document.querySelector('.game-status').animate?.(
       [{ outlineColor: 'var(--theme-rim)', outlineOffset: '0px' }, { outlineColor: 'transparent', outlineOffset: '4px' }],
       { duration: 240, easing: 'ease-out' })
@@ -572,6 +710,12 @@ async function sendBus(id) {
   const before = copyTraffic(state)
   const result = dispatch(level, state, id)
   hintId = null
+  if (result.reason === 'gate') {
+    sound.play('blocked')
+    feedback = 'Schranke ' + gateLabel(result.gate) + ' wartet auf ihren vollen Schlüsselbus.'
+    updateGame(false)
+    return
+  }
   if (result.reason === 'blocked') {
     sound.play('blocked')
     feedback = 'Da steht noch ein Fahrzeug im Weg.'
@@ -592,6 +736,7 @@ async function sendBus(id) {
   }
   if (result.reason) return
   const bay = state.parked[result.slot]
+  round.farewells.delete(result.slot)
   round.history.push(before)
   round.wave = 0
   blockedIds = []
@@ -629,6 +774,7 @@ function undo() {
   round.wave = 0
   round.chain = 0
   round.lastDeparture = undefined
+  round.farewells.clear()
   round.state.places = Math.max(placesFor(profile()), round.state.parked.findLastIndex(Boolean) + 1)
   round.helps++
   hintId = null
@@ -734,7 +880,7 @@ function dialogContent(type) {
     return titleBlock('Pause', planned > round.state.places ? planned + ' Stellplätze für diese Fahrt empfohlen.' : 'Deine Fahrt wartet auf dich.', 'pause') + '<div class="dialog-buttons">' +
       control('resume', 'Weiterfahren', 'play', 'primary') + control('hint', 'Tipp', 'help') +
       control('bays', 'Stellplätze', 'coins') + control('restart', 'Neu starten', 'reset') +
-      control('settings', 'Einstellungen', 'settings') + control('home', 'Hauptmenü', 'home', 'quiet') + '</div>'
+      control('settings', 'Einstellungen', 'settings') + control('rules', 'So geht’s', 'help') + control('home', 'Hauptmenü', 'home', 'quiet') + '</div>'
   }
   if (type === 'lost') {
     return titleBlock('Kleiner Stau!', 'Die Bahnsteige sind voll. Gehe einen Zug zurück und probiere einen anderen Bus.', 'bus', 'peach') +
@@ -761,6 +907,8 @@ function dialogContent(type) {
     '<ol class="dialog-steps"><li>Tippe auf ein Fahrzeug mit freier Ausfahrt. Solange Stellplätze frei sind, kannst du mehrere nacheinander losschicken. Der Dachpfeil zeigt seine Richtung. Schwarze Fahrzeuge zeigen ihre Farbe, sobald der Weg frei ist.</li>' +
     '<li>Fahrgäste biegen vom unteren Rundlauf zu einem passenden freien Sitz ab.</li>' +
     '<li>Am Stellplatz steht, wie viele Fahrgäste fehlen. Für spätere Fahrten kannst du weitere Plätze mit Münzen freischalten.</li>' +
+    '<li>Halte ein Fahrzeug gedrückt, um seine Ausfahrt und blockierende Fahrzeuge oder Schranken zu sehen.</li>' +
+    '<li>Ein markierter Bus öffnet seine Schranke erst bei der Abfahrt. Zweifarbige Gelenkbusse fahren los, sobald beide Hälften voll sind.</li>' +
     '<li>Halte eine freie Stelle auf dem Spielfeld, um vorübergehend doppelt so schnell zu spielen.</li>' +
     '<li>Bei Stau kannst du Züge zurücknehmen.</li></ol>'
 }
@@ -769,6 +917,10 @@ function openDialog(type) {
   releaseTempo()
   if (!dialog.open) focusBeforeDialog = document.activeElement
   modal = type
+  if (type === 'won') {
+    const next = round.level.id + 1
+    whenIdle(() => { if (modal === 'won') prepareLevel(next) })
+  }
   dialog.innerHTML = '<div class="dialog-panel" aria-labelledby="dialog-title">' +
     iconControl('close', 'Schließen', 'close', 'autofocus') + dialogContent(type) + '</div>'
   dialog.setAttribute('aria-labelledby', 'dialog-title')
@@ -835,6 +987,10 @@ app.addEventListener('click', event => {
   const button = event.target.closest('[data-action]')
   if (!button || button.disabled) return
   const action = button.dataset.action
+  if (action === 'bus' && event.detail && suppressBusClick?.id === +button.dataset.bus && performance.now() < suppressBusClick.until) {
+    suppressBusClick = undefined
+    return
+  }
   sound.unlock()
   if (action !== 'bus' && action !== 'hint') sound.play('click')
   switch (action) {

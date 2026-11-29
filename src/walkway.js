@@ -20,12 +20,14 @@ export const BAY_DOOR_Z = -1.64
 export const BAY_ANGLE = .24
 export const APRON_EDGE = -4.32
 
-// Radius, render shape, and phase of the eight district walks. Rendering and
+// Radius, render shape, and phase of the district walks. Rendering and
 // crowd movement sample the same curves, including where the queues join.
 const courses = [
   [2.17, 1.66, 1, .018, 5], [2.23, 1.54, .98, .043, 3], [2.11, 1.60, .84, .025, 4],
   [2.13, 1.63, 1.08, .034, 5], [2.15, 1.57, .88, .035, 6], [2.22, 1.53, .96, .027, 5],
   [2.09, 1.64, .93, .050, 4], [2.20, 1.53, .87, .026, 6],
+  [2.14, 1.52, 1.06, .025, 4], [2.18, 1.54, .93, .032, 3],
+  [2.15, 1.54, .83, .036, 6], [2.12, 1.58, .97, .041, 5],
 ]
 const samplesPerLap = 144
 const mergeEntrySamples = [105, 38]

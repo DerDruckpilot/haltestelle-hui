@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { blockers, getLevel, LEVELS, mysteryHidden, onBoard, VEHICLES } from '../src/game.js'
+import { blockers, busSections, closedGate, DISTRICTS, getLevel, LEVELS, mysteryHidden, onBoard, VEHICLES } from '../src/game.js'
 import { balance, buyPlace, defaults, nextLevel, placesFor, readData, writeData } from '../src/storage.js'
 import { copyTraffic, createTraffic, dispatch, freeBay, loadTraffic, serializeTraffic, settleTraffic, tickTraffic, trafficHint } from '../src/traffic.js'
 import { APRON_EDGE, BAY_COUNT, BAY_DOOR_Z, BOARDING_SPEED, FEEDER_SPEED, LOT_REAR, RING_LANES, RING_SIZE, ROUTE_VERSION, TERMINAL, boardingPath, canBoard, enteringPath, feederWalk, pathOf, projectGround, ringBoundary, ringPosition, sceneBounds } from '../src/walkway.js'
 
-test('all 40 levels can be won with the planned spaces while people circulate and refill from both sides', () => {
-  assert.equal(LEVELS.length, 40)
+test('all 60 levels can be won with the planned spaces while people circulate and refill from both sides', () => {
+  assert.equal(LEVELS.length, 60)
   for (const { id } of LEVELS) {
     const level = getLevel(id)
     const cells = level.buses.flatMap(bus => bus.cells)
@@ -14,7 +14,10 @@ test('all 40 levels can be won with the planned spaces while people circulate an
     assert.equal(level.queue.length, level.buses.reduce((sum, bus) => sum + bus.seats, 0))
     assert.equal(new Set(level.buses.map(bus => bus.color)).size, level.colors)
     assert.ok(level.colors >= 6)
-    for (const bus of level.buses) assert.equal(bus.seats, VEHICLES[bus.type].seats)
+    for (const bus of level.buses) {
+      assert.equal(bus.seats, VEHICLES[bus.type].seats)
+      assert.equal(busSections(bus).reduce((sum, section) => sum + section.seats, 0), bus.seats)
+    }
     const state = createTraffic(level, level.plannedPlaces)
     assert.ok(level.buses.length >= 34)
     assert.ok(level.buses.filter(bus => blockers(level, state, bus).length).length / level.count >= .70)
@@ -26,9 +29,12 @@ test('all 40 levels can be won with the planned spaces while people circulate an
     let turn = 0
     for (let step = 0; step < 26000 && state.result === 'playing'; step++) {
       if (turn < level.count && freeBay(state) >= 0 && step % 14 === 0) {
-        const result = dispatch(level, state, turn++)
-        assert.ok(Number.isInteger(result.slot))
-        state.parked[result.slot].arriving = false
+        const result = dispatch(level, state, turn)
+        if (result.reason !== 'gate') {
+          assert.ok(Number.isInteger(result.slot), 'Level ' + id + ', vehicle ' + turn + ': ' + result.reason)
+          state.parked[result.slot].arriving = false
+          turn++
+        }
       }
       tickTraffic(level, state, .075)
     }
@@ -36,6 +42,10 @@ test('all 40 levels can be won with the planned spaces while people circulate an
     assert.equal(state.boarded, level.queue.length)
     assert.equal(state.mask, 0n)
     assert.ok(state.parked.every(slot => slot === null))
+    if (id > 40) {
+      assert.equal(state.openedGates, (1 << level.gates.length) - 1)
+      assert.ok(level.plannedPlaces >= 6 && level.buses.length >= 59)
+    }
     assert.ok(state.next[0] > next[0] && state.next[1] > next[1])
   }
 })
@@ -110,9 +120,9 @@ test('matching riders can leave elsewhere in the ring, reserve a seat and board 
   assert.equal(restored.parked[0].reserved, 2)
 })
 
-test('the eight course shapes feed walkers into the ring and lead them out toward the bays', () => {
+test('the twelve course shapes feed walkers into the ring and lead them out toward the bays', () => {
   const shapes = []
-  for (let district = 0; district < 8; district++) {
+  for (let district = 0; district < DISTRICTS.length; district++) {
     const right = ringBoundary(.25, 1, district)
     const left = ringBoundary(.75, 1, district)
     assert.ok(right.x - left.x < 4.65)
@@ -138,7 +148,31 @@ test('the eight course shapes feed walkers into the ring and lead them out towar
       }
     }
   }
-  assert.equal(new Set(shapes).size, 8)
+  assert.equal(new Set(shapes).size, 12)
+})
+
+test('a two-color bus saves both section counts and only releases its gate once both halves are full', () => {
+  const bus = { id: 0, type: 'articulated', color: 0, seats: 36, keys: [0], sections: [{ color: 0, seats: 18 }, { color: 1, seats: 18 }], cells: [0], travel: [] }
+  const gate = { id: 0, cell: 7, keyBus: 0, direction: 0 }
+  const behind = { id: 1, color: 1, seats: 8, cells: [8], travel: [7] }
+  const level = { size: 9, count: 2, ringSize: 42, district: 0, gates: [gate], buses: [bus, behind],
+    queue: [...Array(18).fill(0), ...Array(26).fill(1)] }
+  const state = createTraffic(level)
+  assert.deepEqual(dispatch(level, state, 1), { reason: 'gate', gate: 0 })
+  assert.equal(dispatch(level, state, 0).slot, 0)
+  state.parked[0].arriving = false
+  for (let step = 0; step < 200 && state.parked[0]?.left === 36; step++) tickTraffic(level, state, .075)
+  assert.ok(state.parked[0].left > 0 && state.parked[0].left < 36)
+  assert.deepEqual(closedGate(level, state, behind), gate)
+  const restored = loadTraffic(level, serializeTraffic(state), 3)
+  assert.deepEqual(restored.parked[0].leftBySection, state.parked[0].leftBySection)
+  assert.deepEqual(restored.parked[0].reservedBySection, state.parked[0].reservedBySection)
+  const result = settleTraffic(level, restored)
+  assert.deepEqual(result.departures, [{ id: 0, slot: 0, keys: [0] }])
+  assert.equal(restored.openedGates, 1)
+  assert.equal(dispatch(level, restored, 1).slot, 0)
+  settleTraffic(level, restored)
+  assert.equal(restored.result, 'won')
 })
 
 test('portrait framing joins the panorama to the platform and leaves room for the bottom controls', () => {

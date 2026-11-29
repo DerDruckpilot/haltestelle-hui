@@ -131,12 +131,15 @@ export class Crowd {
     const color = this.level.queue[id]
     const walk = moving ? Math.sin(time * 10 + id * .91) * .020 : 0
     const size = id % 4 === 0 ? .327 : .307
-    this.object.position.set(this.point.x + .036, .107, this.point.z + .091)
-    this.object.rotation.set(0, 0, 0)
-    this.object.scale.set(size * 1.27, size, size * 1.34)
-    this.object.updateMatrix()
-    this.parts.shadow.add(this.object.matrix)
+    if (this.parts.shadow.mesh.visible) {
+      this.object.position.set(this.point.x + .036, .107, this.point.z + .091)
+      this.object.rotation.set(0, 0, 0)
+      this.object.scale.set(size * 1.27, size, size * 1.34)
+      this.object.updateMatrix()
+      this.parts.shadow.add(this.object.matrix)
+    }
     this.object.position.set(this.point.x, .11 + walk, this.point.z)
+    this.object.rotation.x = 0
     this.object.rotation.y = this.point.yaw
     this.object.rotation.z = moving ? .038 * Math.sin(time * 10 + id) : 0
     this.object.scale.setScalar(size)

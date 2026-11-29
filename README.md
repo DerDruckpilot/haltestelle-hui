@@ -1,6 +1,6 @@
 # Haltestelle Hui!
 
-Haltestelle Hui! ist ein eigenständiges 3D-Bus-Puzzle auf Deutsch. Es hat 40 Level in acht Themengebieten mit 34 bis 55 Fahrzeugen und drei benennbaren Familienprofilen. Nach dem ersten Laden funktioniert es offline. Alle Level und Hilfen sind ohne Werbung oder In-App-Käufe verfügbar.
+Haltestelle Hui! ist ein eigenständiges 3D-Bus-Puzzle auf Deutsch. Es hat 60 Level in zwölf Themengebieten mit 34 bis 71 Fahrzeugen und drei benennbaren Familienprofilen. Nach dem ersten Laden funktioniert es offline. Alle Level und Hilfen sind ohne Werbung oder In-App-Käufe verfügbar.
 
 ## Auf dem iPhone
 
@@ -17,9 +17,12 @@ Spielstände und Einstellungen bleiben im jeweiligen Browser beziehungsweise in 
 - Die Warteschlangen führen von den beiden Bildschirmrändern über den Vorplatz zum Kreisel. Alle Fahrgäste auf dem unteren Abschnitt des Rundlaufs können zu einem Fahrzeug ihrer Farbe abbiegen, sobald ein Sitz frei ist. Beim Einsteigen und Nachrücken gehen sie zügiger als auf dem Rundweg.
 - Im Rundlauf haben 42 Fahrgäste Platz. Belegte Stellplätze zeigen in der Fahrzeugfarbe, wie viele Fahrgäste bis zur Abfahrt fehlen. Schnelle Abfahrten hintereinander ergeben eine Serie.
 - Halte eine freie Stelle auf dem Spielfeld oder die Leertaste bei fokussiertem Spielfeld gedrückt, um Verkehr und Fahrgäste mit doppeltem Tempo zu bewegen. Loslassen stellt normales Tempo wieder her.
+- Halte ein Fahrzeug gedrückt, um seine Ausfahrt und die Hindernisse auf dem Weg zu sehen.
+- Ab Level 41 öffnet ein Schlüsselbus seine Schranke, sobald er voll abfährt. Der Buchstabe auf dem Dach gehört zur gleich beschrifteten Schranke.
+- Ein zweifarbiger Gelenkbus hat zwei Abteile mit je 18 Plätzen. Beide Abteile müssen voll sein. Das Haltestellenschild zeigt die fehlenden Fahrgäste pro Farbe mit ihrem Symbol.
 - Beim Einsteigen gibt es einen Lichtimpuls und je nach Einstellung einen Ton. Browser mit Vibration API können außerdem kurz vibrieren.
 - Spielgeräusche und Musik lassen sich pro Profil getrennt schalten. Der erste Tipp aktiviert den Audiokontext. Auf unterstützten iPhones behandelt die App aktiviertes Spielaudio als Medienwiedergabe.
-- Jedes Profil startet mit drei Stellplätzen. Ein erstmals gelöstes Level bringt 40 Münzen. Über **Pause → Stellplätze** oder einen gesperrten Stellplatz kannst du vier weitere Plätze für 80, 140, 220 und 320 Münzen freischalten. Ab Level 26 sind vier Stellplätze vorgesehen, ab Level 36 fünf.
+- Jedes Profil startet mit drei Stellplätzen. Ein erstmals gelöstes Level bringt 40 Münzen. Über **Pause → Stellplätze** oder einen gesperrten Stellplatz kannst du vier weitere Plätze für 80, 140, 220 und 320 Münzen freischalten. Ab Level 26 sind vier Stellplätze vorgesehen, ab Level 36 fünf, ab Level 41 sechs und ab Level 51 sieben.
 - Sind alle Stellplätze blockiert, hilft **Zurück**. **Pause → Tipp** markiert einen sinnvollen Zug. Es gibt kein Zeitlimit.
 
 ## Lokal entwickeln
@@ -35,6 +38,47 @@ npm run preview -- --port 4187
 ```
 
 Der Offline-Modus ist im Produktions-Build aktiv. Für die Browserprüfungen bei laufender Vorschau `npx playwright install chromium webkit` und `npm run test:browser` ausführen. Zum Hosten den Inhalt von `dist/` über HTTPS bereitstellen. Auch Unterverzeichnisse werden von Build, Manifest und Service Worker unterstützt.
+
+## Themenwelten der Level 41–60
+
+Bambusgarten, Wüstenoase, Uhrwerkstadt und Korallenreich haben je eine eigene Kulisse, ein Kreiselmotiv und einen Abfahrtseffekt. Alle acht WebP-Motive wurden mit dem eingebauten ImageGen-Modus erstellt.
+
+<details>
+<summary>Bilddateien und ImageGen-Prompts</summary>
+
+- [bambusgarten Panorama](public/art/panoramen/bambusgarten.webp)
+
+  > Create a single original premium handcrafted 3D miniature diorama, a 4:3 landscape background for the German family puzzle Haltestelle Hui! Scene is a East Asian mountain bamboo garden, ivory and jade moon-gate pavilion with deep jade ceramic roof and little peach bells, towering bamboo, vermilion maples, floating hills behind, cool stone terrace with jade inlays. Saturated jewel colors, strong sunlit beveled figurine surfaces, fine detailed pavement, crisp high-contrast orthographic toy render. Composition: landmark sits centered near top and is fully visible with breathing room above, horizon across upper third. Camera high and looking gently down, no perspective vanishing lines across foreground. The LOWER FORTY-SIX PERCENT is a continuous unobstructed paved plaza; playable roads and center roundabout will be placed there later. Small scenic planters may frame the two very bottom corners at outer 12% only. Side edge around y=65–77% must be clear flat pavement to take horizontal pedestrian paths. No tiny vehicle models, no pedestrians, no words, text, signage labels, no game UI, no perspective blur. Fill the entire canvas with the finished environment.
+
+- [bambusgarten Kreisel](public/art/kreisel/bambusgarten.webp)
+
+  > One isolated transparent game centerpiece for a handcrafted premium toy diorama: tiny jade moon gate and stepped koi pond with miniature bamboo shoots and two orange koi, oval beige stone plinth. Show complete base and object, centered in a landscape 3:2 canvas, fit object snugly with margin. Camera moderately high three-quarter slightly overhead facing straight forward, rounded toy proportions, crisply modeled, bright jewel colors, believable miniature lighting. Important: true transparent background, no surrounding ground, no colored matte, no landscape, no labels or UI, no cropped edges. Faint self-shadows inside the base only.
+
+- [wuestenoase Panorama](public/art/panoramen/wuestenoase.webp)
+
+  > Create a single original premium handcrafted 3D miniature diorama, a 4:3 landscape background for the German family puzzle Haltestelle Hui! Scene is a sunny sandstone oasis city, sweeping pale turquoise tiled palace entrance with onion roof, palms and low gold sandstone buildings and dunes behind, apricot flagstones and lapis mosaics. Saturated jewel colors, strong sunlit beveled figurine surfaces, fine detailed pavement, crisp high-contrast orthographic toy render. Composition: landmark sits centered near top and is fully visible with breathing room above, horizon across upper third. Camera high and looking gently down, no perspective vanishing lines across foreground. The LOWER FORTY-SIX PERCENT is a continuous unobstructed paved plaza; playable roads and center roundabout will be placed there later. Small scenic planters may frame the two very bottom corners at outer 12% only. Side edge around y=65–77% must be clear flat pavement to take horizontal pedestrian paths. No tiny vehicle models, no pedestrians, no words, text, signage labels, no game UI, no perspective blur. Fill the entire canvas with the finished environment.
+
+- [wuestenoase Kreisel](public/art/kreisel/wuestenoase.webp)
+
+  > One isolated transparent game centerpiece for a handcrafted premium toy diorama: tiny turquoise oasis pool with layered ochre sandstone and three green palms, round sandstone plinth and small lapis mosaics. Show complete base and object, centered in a landscape 3:2 canvas, fit object snugly with margin. Camera moderately high three-quarter slightly overhead facing straight forward, rounded toy proportions, crisply modeled, bright jewel colors, believable miniature lighting. Important: true transparent background, no surrounding ground, no colored matte, no landscape, no labels or UI, no cropped edges. Faint self-shadows inside the base only.
+
+- [uhrwerkstadt Panorama](public/art/panoramen/uhrwerkstadt.webp)
+
+  > Create a single original premium handcrafted 3D miniature diorama, a 4:3 landscape background for the German family puzzle Haltestelle Hui! Scene is a fantastical clockwork tram town, handsome copper-roof railway terminus with a great antique brass station clock, tidy aubergine rooflines and brass street lanterns, copper-hued flagstone railway plaza. Saturated jewel colors, strong sunlit beveled figurine surfaces, fine detailed pavement, crisp high-contrast orthographic toy render. Composition: landmark sits centered near top and is fully visible with breathing room above, horizon across upper third. Camera high and looking gently down, no perspective vanishing lines across foreground. The LOWER FORTY-SIX PERCENT is a continuous unobstructed paved plaza; playable roads and center roundabout will be placed there later. Small scenic planters may frame the two very bottom corners at outer 12% only. Side edge around y=65–77% must be clear flat pavement to take horizontal pedestrian paths. No tiny vehicle models, no pedestrians, no words, text, signage labels, no game UI, no perspective blur. Fill the entire canvas with the finished environment.
+
+- [uhrwerkstadt Kreisel](public/art/kreisel/uhrwerkstadt.webp)
+
+  > One isolated transparent game centerpiece for a handcrafted premium toy diorama: tiny bronze and brass clockwork orrery with large polished gears and a clock globe, dark circular ceramic base and teal highlights. Show complete base and object, centered in a landscape 3:2 canvas, fit object snugly with margin. Camera moderately high three-quarter slightly overhead facing straight forward, rounded toy proportions, crisply modeled, bright jewel colors, believable miniature lighting. Important: true transparent background, no surrounding ground, no colored matte, no landscape, no labels or UI, no cropped edges. Faint self-shadows inside the base only.
+
+- [korallenreich Panorama](public/art/panoramen/korallenreich.webp)
+
+  > Create a single original premium handcrafted 3D miniature diorama, a 4:3 landscape background for the German family puzzle Haltestelle Hui! Scene is a colorful undersea transport village, domed opaline station encrusted with painted ceramic coral motifs, shafts of clear aqua sunlight, luminous coral gardens in corners, broad seafoam cobblestone plaza; fairy-tale crafted miniature, no fog. Saturated jewel colors, strong sunlit beveled figurine surfaces, fine detailed pavement, crisp high-contrast orthographic toy render. Composition: landmark sits centered near top and is fully visible with breathing room above, horizon across upper third. Camera high and looking gently down, no perspective vanishing lines across foreground. The LOWER FORTY-SIX PERCENT is a continuous unobstructed paved plaza; playable roads and center roundabout will be placed there later. Small scenic planters may frame the two very bottom corners at outer 12% only. Side edge around y=65–77% must be clear flat pavement to take horizontal pedestrian paths. No tiny vehicle models, no pedestrians, no words, text, signage labels, no game UI, no perspective blur. Fill the entire canvas with the finished environment.
+
+- [korallenreich Kreisel](public/art/kreisel/korallenreich.webp)
+
+  > One isolated transparent game centerpiece for a handcrafted premium toy diorama: tiny coral reef sculpture with vivid apricot coral branches, ivory spiral shell, small purple anemones and clear jade water on circular stone base. Show complete base and object, centered in a landscape 3:2 canvas, fit object snugly with margin. Camera moderately high three-quarter slightly overhead facing straight forward, rounded toy proportions, crisply modeled, bright jewel colors, believable miniature lighting. Important: true transparent background, no surrounding ground, no colored matte, no landscape, no labels or UI, no cropped edges. Faint self-shadows inside the base only.
+
+</details>
 
 ## 3D-Modelle und Schriften
 

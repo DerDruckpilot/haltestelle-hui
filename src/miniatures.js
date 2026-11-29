@@ -41,9 +41,10 @@ function vehicleMaterial(name, index) {
   return material
 }
 
-function modelParts(unit = { x: 1, y: 1, z: 1 }) {
+function modelParts(unit = { x: 1, y: 1, z: 1 }, split = false) {
   const pieces = new Map()
   const add = (name, mesh, x, y, z) => {
+    if (split && z > .05 && ['body', 'lip', 'roof'].includes(name)) name += ':back'
     mesh.translate(x * unit.x, y * unit.y, z * unit.z)
     if (!pieces.has(name)) pieces.set(name, [])
     pieces.get(name).push(mesh.index ? mesh.toNonIndexed() : mesh)
@@ -74,7 +75,7 @@ function vehicleForm(type) {
   const { length, width, height } = VEHICLES[type]
   // Build each solid in physical dimensions before beveling it. A long bus
   // has a longer body, while its wheels and the curvature of its edges stay round.
-  const { box, bulb, add, pack } = modelParts({ x: width, y: height, z: length })
+  const { box, bulb, add, pack } = modelParts({ x: width, y: height, z: length }, type === 'articulated')
   const car = type === 'car'
   const articulated = type === 'articulated'
   const bus = type === 'bus' || articulated
@@ -195,11 +196,16 @@ function vehicleForm(type) {
   return result
 }
 
-export function toyVehicle(type, color, scale) {
+export function warmVehicleForms(types) {
+  for (const type of types) vehicleForm(type)
+}
+
+export function toyVehicle(type, color, scale, backColor = color) {
   const root = new Group()
   root.scale.setScalar(scale)
   for (const [name, shape] of vehicleForm(type)) {
-    root.add(new Mesh(shape, vehicleMaterial(name, color)))
+    const back = name.endsWith(':back')
+    root.add(new Mesh(shape, vehicleMaterial(back ? name.slice(0, -5) : name, back ? backColor : color)))
   }
   return root
 }

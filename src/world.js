@@ -6,11 +6,12 @@ import { COURSE_PALETTES, STATION_PALETTES } from './districts.js'
 import { finish } from './finishes.js'
 export { loadFinishes } from './finishes.js'
 import { toyVehicle } from './miniatures.js'
+export { warmVehicleForms } from './miniatures.js'
 import { Crowd } from './crowd.js'
 import { PlazaEffects } from './plaza-effects.js'
 import { behindForeground, foregroundMask } from './foreground.js'
 import { VehicleBatch } from './vehicle-batch.js'
-import { APRON_EDGE, BAY_ANGLE, BAY_COUNT, BAY_Z, DRIVE_LANE_Z, LOT_FRONT, LOT_REAR, LOT_SIDE_X, LOT_Z, SCENE_FRAME, TERMINAL, bayX, feederWalk, lotGrid, ringBoundary, walkAt } from './walkway.js'
+import { APRON_EDGE, BAY_ANGLE, BAY_COUNT, BAY_DOOR_Z, BAY_Z, DRIVE_LANE_Z, LOT_FRONT, LOT_REAR, LOT_SIDE_X, LOT_Z, SCENE_FRAME, TERMINAL, bayX, feederWalk, lotGrid, ringBoundary, walkAt } from './walkway.js'
 
 const materials = new Map()
 const shapes = new Map()
@@ -100,10 +101,10 @@ function arrowShape() {
   return shapeGeometry
 }
 
-function vehicle(color, length, width, showSymbols, type, height) {
+function vehicle(color, length, width, showSymbols, type, height, backColor) {
   const shell = new T.Group()
   const palette = COLORS[color] ?? MYSTERY_INK
-  shell.add(toyVehicle(type, color, width / VEHICLES[type].width))
+  shell.add(toyVehicle(type, color, width / VEHICLES[type].width, backColor))
   const y = height + .018
   const roofZ = type === 'van' ? length * .095 : -.03
   const shadowArrow = add(shell, geometry('roof-arrow', arrowShape), paint(palette.dark), 0, y + .015, roofZ + .023)
@@ -111,15 +112,18 @@ function vehicle(color, length, width, showSymbols, type, height) {
   const arrow = add(shell, geometry('roof-arrow', arrowShape), roofWhite, 0, y + .018, roofZ)
   arrow.scale.setScalar(width * .95)
   if (showSymbols || color === MYSTERY_COLOR) {
-    const badge = new T.Mesh(geometry('color-badge', () => {
+    const badgeShape = geometry('color-badge', () => {
       const plane = new T.PlaneGeometry(1, 1)
       plane.rotateX(-Math.PI / 2)
       return plane
-    }), symbolMaterial(color))
-    ball(shell, width * .15, palette.hex, 0, y - .035, roofZ + width * .62, .52)
-    badge.position.set(0, y + .061, roofZ + width * .62)
-    badge.scale.setScalar(width * .295)
-    shell.add(badge)
+    })
+    for (const [ink, z] of backColor == null ? [[color, roofZ + width * .62]] : [[color, -length * .31], [backColor, length * .30]]) {
+      const badge = new T.Mesh(badgeShape, symbolMaterial(ink))
+      ball(shell, width * .15, (COLORS[ink] ?? MYSTERY_INK).hex, 0, y - .035, z, .52)
+      badge.position.set(0, y + .061, z)
+      badge.scale.setScalar(width * .295)
+      shell.add(badge)
+    }
   }
   return shell
 }
@@ -145,7 +149,8 @@ function symbolMaterial(color) {
 
 function sceneFor(district) {
   const scene = new T.Scene()
-  const sky = ['#fff4d9', '#fff1db', '#eef6ff', '#d2d5ff', '#d5edff', '#ffe8bf', '#ffe1bc', '#d9faff']
+  const sky = ['#fff4d9', '#fff1db', '#eef6ff', '#d2d5ff', '#d5edff', '#ffe8bf', '#ffe1bc', '#d9faff',
+    '#f3ffe1', '#ffe9b7', '#ffe4c5', '#d8faff']
   scene.add(new T.HemisphereLight(sky[district], '#8b9aac', 1.34))
   const sunshine = new T.DirectionalLight(sky[district], 2.17)
   sunshine.position.set(-6, 10, -3)
@@ -543,6 +548,50 @@ function sharedRenderer() {
   return gameRenderer
 }
 
+function stationLayer() {
+  const target = new T.WebGLRenderTarget(1, 1, {
+    type: T.HalfFloatType, depthTexture: new T.DepthTexture(1, 1, T.UnsignedIntType),
+  })
+  const material = new T.ShaderMaterial({
+    uniforms: { station: { value: target.texture }, depth: { value: target.depthTexture } },
+    vertexShader: `varying vec2 screenUv;
+      void main() { screenUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+    fragmentShader: `uniform sampler2D station; uniform sampler2D depth; varying vec2 screenUv;
+      void main() {
+        gl_FragColor = texture2D(station, screenUv);
+        gl_FragDepth = texture2D(depth, screenUv).r;
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+    depthFunc: T.AlwaysDepth, blending: T.NoBlending,
+  })
+  const quad = new T.Mesh(new T.PlaneGeometry(2, 2), material)
+  quad.renderOrder = -1000
+  quad.frustumCulled = false
+  return { target, quad }
+}
+
+const gateMetal = paint('#31495c')
+const gateAmber = paint('#ffcc68')
+const gateArm = new T.MeshBasicMaterial({ color: '#fff2c6', toneMapped: false })
+const gateStripe = new T.MeshBasicMaterial({ color: '#ea653b', toneMapped: false })
+const doorLamp = new T.MeshBasicMaterial({ color: '#fff6b7', toneMapped: false })
+
+function barrier(width) {
+  const part = new T.Group()
+  for (const side of [-1, 1]) {
+    box(part, .16, .048, .16, gateMetal, side * width * .5, .04, 0, .021)
+    box(part, .09, .26, .09, gateMetal, side * width * .5, .17, 0, .02)
+    box(part, .108, .064, .109, gateAmber, side * width * .5, .31, 0, .019)
+  }
+  const arm = new T.Group()
+  arm.position.set(-width * .5, .294, 0)
+  box(arm, width, .068, .063, gateArm, width * .5, 0, 0, .012)
+  for (let i = 1; i <= 4; i++) box(arm, width * .084, .072, .068, gateStripe, width * i / 5, 0, 0, .005)
+  part.add(arm)
+  return { part, arm }
+}
+
 export class World {
   constructor(host, { level, state, frame, centerImage, reduceMotion = false, showSymbols = true, onFrame, clockRate = () => 1 }) {
     this.host = host
@@ -552,7 +601,9 @@ export class World {
     this.onFrame = onFrame
     this.clockRate = clockRate
     this.preparing = true
+    this.quality = 0
     this.scene = sceneFor(level.district)
+    this.stationScene = sceneFor(level.district)
     this.renderer = sharedRenderer()
     this.contextLost = this.renderer.getContext().isContextLost()
     host.classList.toggle('graphics-lost', this.contextLost)
@@ -566,6 +617,7 @@ export class World {
     this.renderer.domElement.addEventListener('webglcontextrestored', () => {
       this.host.classList.remove('graphics-lost')
       this.contextLost = false
+      this.stationDirty = Boolean(this.stationLayer)
       this.render()
     }, graphicsEvent)
     host.append(this.renderer.domElement)
@@ -575,8 +627,16 @@ export class World {
     this.buses = new T.Group()
     this.platforms = new T.Group()
     this.scenery = new T.Group()
+    this.station = new T.Group()
     this.bays = new T.Group()
     this.scene.add(this.scenery, this.buses, this.platforms, this.bays)
+    this.stationScene.add(this.station)
+    if (this.renderer.extensions.has('EXT_color_buffer_float')) {
+      this.stationLayer = stationLayer()
+      this.scene.add(this.stationLayer.quad)
+    } else {
+      this.scene.add(this.station)
+    }
     this.busMeshes = new Map()
     this.parkedMeshes = new Map()
     this.driving = new Map()
@@ -588,8 +648,16 @@ export class World {
     this.cellX = cellX
     this.cellZ = cellZ
     makeRoundabout(this.scenery, level.district, district)
-    gameScenery(this.scenery, district, STATION_PALETTES[level.district])
+    gameScenery(this.station, district, STATION_PALETTES[level.district])
     mergeScenery(this.scenery)
+    mergeScenery(this.station)
+    this.gates = (level.gates ?? []).map(gate => {
+      const sign = barrier(Math.min(cellX, cellZ) * 1.12)
+      sign.part.position.copy(this.gatePoint(gate))
+      sign.part.rotation.y = this.heading(gate)
+      this.scene.add(sign.part)
+      return sign
+    })
     this.foreground = foregroundMask(level.district)
     this.scene.add(this.foreground)
     const sculpture = new T.Sprite(new T.SpriteMaterial({ transparent: true, alphaTest: .025, toneMapped: false }))
@@ -612,6 +680,11 @@ export class World {
     this.scene.add(sculpture)
     this.effects = new PlazaEffects(this.scene, district, level.district)
     this.crowd = new Crowd(this.scene, level)
+    this.doorLights = Array.from({ length: BAY_COUNT }, (_, i) => {
+      const light = ball(this.scene, .076, doorLamp, bayX(i) - .43, .23, BAY_DOOR_Z, .70)
+      light.visible = false
+      return light
+    })
     this.updateState(state)
     this.resize(frame)
   }
@@ -628,34 +701,92 @@ export class World {
     this.foreground.material.uniforms.sourceHeight.value = width * .75 / height
     this.foreground.material.uniforms.cutoff.value = frame.panorama / height
     this.crowd.maxX = this.camera.right + .25
-    const ratio = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(1_500_000 / (width * height)))
-    if (this.renderer.getPixelRatio() !== ratio) this.renderer.setPixelRatio(ratio)
-    this.renderer.setSize(width, height, false)
+    this.extent = { width, height }
+    this.resizeBuffer()
     this.render()
     this.onFrame?.(this)
   }
 
+  resizeBuffer() {
+    const { width, height } = this.extent
+    const base = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(1_500_000 / (width * height)))
+    const ratio = Math.min(base, this.quality === 2 ? 1.25 : this.quality === 3 ? 1 : base)
+    if (this.renderer.getPixelRatio() !== ratio) this.renderer.setPixelRatio(ratio)
+    this.renderer.setSize(width, height, false)
+    if (this.stationLayer) {
+      this.stationLayer.target.setSize(this.renderer.domElement.width, this.renderer.domElement.height)
+      this.stationDirty = true
+    }
+  }
+
+  sampleQuality(time) {
+    const delta = time - (this.lastFrameTime ?? time)
+    this.lastFrameTime = time
+    if (!delta || delta > 180 || !this.clockRate() || this.reduceMotion) {
+      this.frameCount = 0
+      this.frameTime = 0
+      return
+    }
+    this.frameCount = (this.frameCount ?? 0) + 1
+    this.frameTime = (this.frameTime ?? 0) + delta
+    if (this.frameCount < 54) return
+    const average = this.frameTime / this.frameCount
+    this.frameCount = 0
+    this.frameTime = 0
+    if (average > 45 && this.quality < 3) {
+      this.quality++
+      this.fastWindows = 0
+      this.host.dataset.renderQuality = this.quality
+      this.crowd.parts.shadow.mesh.visible = false
+      if (this.quality >= 2) this.resizeBuffer()
+    } else if (average < 35 && this.quality && (this.fastWindows = (this.fastWindows ?? 0) + 1) >= 8) {
+      // Gradually restore effects, leaving room for a burst of loading or animation.
+      this.quality--
+      this.fastWindows = 0
+      this.host.dataset.renderQuality = this.quality
+      this.crowd.parts.shadow.mesh.visible = this.quality === 0
+      if (this.quality >= 1) this.resizeBuffer()
+    } else if (average >= 35) this.fastWindows = 0
+  }
+
+  drawScene() {
+    if (this.stationDirty) {
+      this.renderer.setRenderTarget(this.stationLayer.target)
+      this.renderer.render(this.stationScene, this.camera)
+      this.renderer.setRenderTarget(null)
+      this.stationDirty = false
+    }
+    this.renderer.render(this.scene, this.camera)
+  }
+
   render() {
     if (this.preparing || this.contextLost || this.disposed || this.drawFrame) return
-    this.drawFrame = requestAnimationFrame(() => {
+    this.drawFrame = requestAnimationFrame(time => {
       this.drawFrame = undefined
-      if (!this.contextLost) this.renderer.render(this.scene, this.camera)
+      if (!this.contextLost) {
+        this.sampleQuality(time)
+        this.drawScene()
+      }
     })
   }
 
   async firstFrame() {
-    if (!this.contextLost) await this.renderer.compileAsync(this.scene, this.camera)
+    if (!this.contextLost) {
+      if (this.stationLayer) await this.renderer.compileAsync(this.stationScene, this.camera)
+      await this.renderer.compileAsync(this.scene, this.camera)
+    }
     if (this.disposed) return
     this.preparing = false
     if (this.contextLost) return
-    this.renderer.render(this.scene, this.camera)
+    this.drawScene()
     if (this.centerTexture) this.host.dataset.centerpiece = DISTRICTS[this.level.district].art
   }
 
   paintCrowd(state) {
     if (!this.crowd || this.contextLost) return
     this.crowd.draw(state, this.reduceMotion)
-    this.effects?.draw(state.clock, this.reduceMotion)
+    this.effects?.draw(state.clock, this.reduceMotion || this.quality > 0)
+    for (const light of this.doorLights) light.visible = !this.reduceMotion && state.clock < (light.userData.until ?? 0)
     this.render()
   }
 
@@ -666,6 +797,39 @@ export class World {
       (bus.x - step.x * back - (this.level.width - 1) / 2) * this.cellX, y,
       LOT_Z + (bus.y - step.y * back - (this.level.height - 1) / 2) * this.cellZ,
     )
+  }
+
+  gatePoint(gate) {
+    return new T.Vector3((gate.cell % this.level.width - (this.level.width - 1) / 2) * this.cellX,
+      .025, LOT_Z + (Math.floor(gate.cell / this.level.width) - (this.level.height - 1) / 2) * this.cellZ)
+  }
+
+  flashDoor(slot) {
+    this.doorLights[slot].userData.until = this.state.clock + .24
+  }
+
+  exitPath(bus) {
+    const start = this.center(bus)
+    const direction = DIRECTIONS[bus.direction]
+    const dx = direction.x * this.cellX
+    const dz = direction.y * this.cellZ
+    const edgeZ = direction.y > 0 ? LOT_REAR - .17 : DRIVE_LANE_Z
+    const across = dx ? (direction.x * LOT_SIDE_X - start.x) / dx : Infinity
+    const depth = dz ? (edgeZ - start.z) / dz : Infinity
+    const distance = Math.min(across, depth)
+    const edge = new T.Vector3(start.x + distance * dx, start.y, start.z + distance * dz)
+    return { start, edge, turnsAcross: depth < across && direction.y > 0 }
+  }
+
+  previewLine(bus) {
+    const { start, edge } = this.exitPath(bus)
+    return [this.project(start), this.project(edge)]
+  }
+
+  celebrationPoint() {
+    const center = this.centerpiece.position.clone()
+    center.y += .52
+    return this.project(center)
   }
 
   dimensions(bus) {
@@ -729,7 +893,7 @@ export class World {
   platformVehicle(bus, slot) {
     const { type } = this.dimensions(bus)
     const { length, width, height } = modelSize(type, PARKED_SCALE[type])
-    const parked = vehicle(bus.color, length, width, this.showSymbols, type, height)
+    const parked = vehicle(bus.color, length, width, this.showSymbols, type, height, bus.sections?.[1].color)
     parked.position.copy(this.slotPoint(slot))
     parked.rotation.y = BAY_ANGLE
     this.platforms.add(parked)
@@ -738,6 +902,19 @@ export class World {
 
   updateState(state) {
     this.state = state
+    for (const [i, gate] of this.gates.entries()) {
+      const open = Boolean(state.openedGates & (1 << i))
+      if (gate.open === open) continue
+      const wasClosed = gate.open === false
+      gate.open = open
+      if (open && wasClosed && !this.reduceMotion) {
+        this.animate(310, progress => {
+          if (gate.open) gate.arm.rotation.z = progress * Math.PI * .44
+        })
+      } else {
+        gate.arm.rotation.z = open ? Math.PI * .44 : 0
+      }
+    }
     for (const bus of this.level.buses) {
       const present = onBoard(state, bus.id)
       let object = this.busMeshes.get(bus.id)
@@ -748,7 +925,8 @@ export class World {
       }
       if (present && !object) {
         const { length, width, height, type } = this.dimensions(bus)
-        const busMesh = vehicle(hidden ? MYSTERY_COLOR : bus.color, length, width, this.showSymbols, type, height)
+        const busMesh = vehicle(hidden ? MYSTERY_COLOR : bus.color, length, width, this.showSymbols, type, height,
+          hidden ? undefined : bus.sections?.[1].color)
         busMesh.position.copy(this.center(bus))
         busMesh.rotation.y = this.heading(bus)
         busMesh.userData.hidden = hidden
@@ -793,20 +971,13 @@ export class World {
   async slide(bus, slotIndex) {
     const object = this.busMeshes.get(bus.id)
     if (this.reduceMotion || !object || this.contextLost) return
-    const start = this.center(bus)
+    const { start, edge, turnsAcross } = this.exitPath(bus)
     const direction = DIRECTIONS[bus.direction]
     const roadZ = DRIVE_LANE_Z
-    const dx = direction.x * this.cellX
-    const dz = direction.y * this.cellZ
-    const edgeZ = direction.y > 0 ? LOT_REAR - .17 : roadZ
-    const across = dx ? (direction.x * LOT_SIDE_X - start.x) / dx : Infinity
-    const depth = dz ? (edgeZ - start.z) / dz : Infinity
-    const distance = Math.min(across, depth)
-    const edge = new T.Vector3(start.x + distance * dx, start.y, start.z + distance * dz)
     const slot = this.slotPoint(slotIndex)
     const lane = (direction.x || Math.sign(edge.x) || 1) * LOT_SIDE_X
     const points = [start, edge]
-    if (depth < across && direction.y > 0) points.push(new T.Vector3(lane, start.y, edge.z))
+    if (turnsAcross) points.push(new T.Vector3(lane, start.y, edge.z))
     if (edge.z > roadZ + .01) points.push(new T.Vector3(lane, start.y, roadZ))
     const entry = new T.Vector3(slot.x + Math.tan(BAY_ANGLE) * (roadZ - slot.z), start.y, roadZ)
     const approach = drivingCurve(points)
@@ -923,6 +1094,12 @@ export class World {
     this.vehicleBatch.destroy()
     this.foreground.geometry.dispose()
     this.foreground.material.dispose()
+    if (this.stationLayer) {
+      this.stationLayer.target.dispose()
+      this.stationLayer.quad.geometry.dispose()
+      this.stationLayer.quad.material.dispose()
+      this.scene.add(this.station)
+    }
     this.scene.traverse(object => {
       if (object.userData.baked) object.geometry.dispose()
       if (object.userData.disposeMaterial) {

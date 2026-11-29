@@ -7,6 +7,10 @@ export const DISTRICTS = [
   ['Herbstwald', 'wind', 'herbstwald', '#fff1d5', '#723f28', '#542e27', '#9c532d', '#ffc074', '#5c4944', '#f6a85a', 'sepia(.60) hue-rotate(-26deg)'],
   ['Vulkanhafen', 'zap', 'vulkanhafen', '#ffe8d8', '#71362e', '#45282d', '#a64d38', '#ff9b64', '#4c454d', '#ff9e60', 'sepia(.48) hue-rotate(-36deg) saturate(.92) brightness(.79)'],
   ['Polarlichtstation', 'moon', 'polarlichtstation', '#e3fff9', '#17505e', '#16334b', '#287b82', '#98efdc', '#365369', '#dcfff9', 'hue-rotate(44deg) saturate(.62) brightness(.87)'],
+  ['Bambusgarten', 'flower-2', 'bambusgarten', '#e8ffdd', '#275c34', '#183d30', '#38764a', '#e2d58b', '#4d5950', '#c7ffa2', 'none'],
+  ['Wüstenoase', 'sun', 'wuestenoase', '#fff2cb', '#724122', '#6c431e', '#a55d2c', '#ffd48e', '#655241', '#ffd17a', 'sepia(.24)'],
+  ['Uhrwerkstadt', 'settings', 'uhrwerkstadt', '#fef1d7', '#704532', '#3e3837', '#81523a', '#efbc75', '#524b4a', '#ffd4a1', 'sepia(.30)'],
+  ['Korallenreich', 'sparkles', 'korallenreich', '#e0ffff', '#155a69', '#153f55', '#236e83', '#9cefff', '#36566b', '#ffa99a', 'hue-rotate(24deg)'],
 ].map(([name, icon, art, color, ink, base, control, rim, road, particle, grade]) =>
   ({ name, icon, art, color, ink, base, control, rim, road, particle, grade, turf: control }))
 
@@ -23,6 +27,10 @@ export const STATION_PALETTES = [
   ['#608cc6', '#b88e63', '#ebbd86', '#763e2d', '#312b29'],
   ['#a13f39', '#886b5e', '#cf9b80', '#763a33', '#30282c'],
   ['#12768e', '#9eb7c8', '#d9e9ef', '#235a70', '#243944'],
+  ['#2c88c0', '#9a9e91', '#dbce9f', '#3c6c51', '#26382f'],
+  ['#2d8dd7', '#d39e69', '#f3cc8c', '#47887f', '#3a3029'],
+  ['#348cd0', '#aa7960', '#e5b888', '#535954', '#3a3436'],
+  ['#087eac', '#7fbbb4', '#badad0', '#327a88', '#233e49'],
 ].map(([sky, stone, curb, canopy, edge]) => ({ sky, stone, curb, canopy, edge }))
 
 // Inside edges of the foreground beds, traced on the original panorama.
@@ -44,6 +52,14 @@ export const FOREGROUND_OUTLINES = [
    [[0,339],[17,339],[25,347],[29,368],[42,371],[53,383],[63,399],[77,419],[78,449]]],
   [[[0,343],[12,349],[23,363],[28,381],[54,374],[71,382],[87,399],[90,417],[110,449]],
    [[0,344],[13,352],[25,378],[45,371],[66,375],[79,389],[90,402],[99,421],[114,449]]],
+  [[[0,365],[19,370],[40,387],[49,410],[65,429],[75,449]],
+   [[0,365],[19,370],[40,387],[49,410],[65,429],[75,449]]],
+  [[[0,369],[12,382],[24,390],[40,401],[63,419],[76,449]],
+   [[0,370],[15,380],[30,396],[48,398],[67,419],[79,449]]],
+  [[[0,384],[13,396],[36,402],[44,420],[63,449]],
+   [[0,386],[15,393],[38,401],[52,423],[64,449]]],
+  [[[0,361],[15,377],[34,393],[45,415],[62,449]],
+   [[0,362],[15,376],[32,388],[49,411],[72,449]]],
 ]
 
 // The pavement, walking lane, island, and inlay share each district's scene palette.
@@ -56,4 +72,8 @@ export const COURSE_PALETTES = [
   ['#b3895b', '#877257', '#8c804a', '#ffe3a4'],
   ['#5d4b4f', '#665255', '#80524b', '#ffb278'],
   ['#9cbfc9', '#648998', '#9fcad2', '#d9fff2'],
+  ['#8d958a', '#557c67', '#729777', '#e9cf91'],
+  ['#caa477', '#578783', '#c49a6d', '#ffdb95'],
+  ['#987866', '#75676c', '#826950', '#eebe78'],
+  ['#77aba4', '#527c97', '#689d96', '#c0f5ff'],
 ]

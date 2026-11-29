@@ -90,17 +90,34 @@ const newNames = [
   'Am Basaltkai', 'Rote Bucht', 'Durch die Glut', 'Kran am Krater', 'Feuer und Wasser',
   'Erste Spur im Schnee', 'Eiskristall', 'Die Polarnacht', 'Grünes Leuchten', 'Letzte Fahrt im Nordlicht',
 ]
+const expertNames = [
+  'Das Jadentor', 'Koi-Kreuzung', 'Durch den Bambus', 'Doppelte Runde', 'Gartenmeister',
+  'Tor zur Oase', 'Dünenlinien', 'Karawane', 'Zwischen den Palmen', 'Oasenlabyrinth',
+  'Erster Takt', 'Zahnradwechsel', 'Doppelpendel', 'Die letzte Weiche', 'Volles Uhrwerk',
+  'Tor zum Riff', 'Strömungswechsel', 'Korallenknoten', 'Riffspur', 'Abfahrt aus der Tiefe',
+]
 // These layouts were checked with the live traffic clock and the planned number of bays.
 const seedOffsets = { 4: 24578, 12: 12289, 14: 12289, 17: 12289, 27: 36867, 30: 12289,
   32: 24578, 34: 36867, 36: 49156, 39: 12289, 40: 24578 }
 export const LEVELS = [...denseLevels, ...newNames.map((name, i) => ({
   id: i + 21, name, count: 44 + Math.floor(i * .6), width: 15 + Number(i >= 10), height: 16 + Number(i >= 10),
   colors: i < 5 ? 9 : i < 15 ? 10 : 11, district: 4 + Math.floor(i / 5), slots: 4,
+})), ...expertNames.map((name, i) => ({
+  id: i + 41, name, count: 59 + Math.floor(i * .67), width: 17 + Math.floor(i / 10),
+  height: 18 + Math.floor(i / 10), colors: 11, district: 8 + Math.floor(i / 5), slots: 5,
+  gateCount: i < 3 ? 1 : i < 14 ? 2 : 3,
 }))].map(level => ({ ...level, layout: CURRENT_LAYOUT, ringSize: RING_SIZE,
-  plannedPlaces: level.id < 26 ? 3 : level.id < 36 ? 4 : 5 }))
+  plannedPlaces: level.id < 26 ? 3 : level.id < 36 ? 4 : level.id < 41 ? 5 : level.id < 51 ? 6 : 7 }))
 
 export const MYSTERY_INK = { name: 'Verdecktes Fahrzeug', hex: '#292a37', dark: '#141520', light: '#c1accb', mark: 'help' }
 export const MYSTERY_COLOR = COLORS.length
+
+export const busSections = bus => bus.sections ?? [{ color: bus.color, seats: bus.seats }]
+export const gateLabel = index => String.fromCharCode(65 + index)
+
+export function closedGate(level, state, bus) {
+  return level.gates?.find(gate => !((state.openedGates ?? 0) & (1 << gate.id)) && bus.travel.includes(gate.cell))
+}
 
 function vehicleOrder(level) {
   const typePattern = ['van', 'car', 'bus', 'van', 'car', 'van', 'bus', 'bus', 'van', 'car']
@@ -219,6 +236,7 @@ function challengePuzzle(level) {
   const total = types.reduce((sum, type) => sum + VEHICLES[type].seats, 0)
   let parking
   let delayed
+  let gates
   let random
   for (let attempt = 0; attempt < 90; attempt++) {
     const offset = level.layout === CURRENT_LAYOUT ? seedOffsets[level.id] ?? 0 : 0
@@ -235,7 +253,10 @@ function challengePuzzle(level) {
     if (level.layout >= 4 && exits.length > Math.max(8, Math.ceil(level.count * .26) - Math.floor(Math.min(level.id, 20) / 7))) continue
     delayed = exits.filter(id => id >= 5).slice(-3)
     const delayedSeats = delayed.reduce((sum, id) => sum + VEHICLES[types[id]].seats, 0)
-    if (delayed.length === 3 && total - delayedSeats >= capacity) break
+    if (delayed.length === 3 && total - delayedSeats >= capacity) {
+      gates = level.gateCount ? stationGates(level, parking, occupied, delayed, firstWaiting) : []
+      if (gates.length === (level.gateCount ?? 0)) break
+    }
     delayed = null
   }
   if (!delayed) throw new Error('Kein gültiger Fahrplan für Level ' + level.id)
@@ -263,16 +284,22 @@ function challengePuzzle(level) {
       color = colors[regular++ % earlyColors.length]
       regularPassengers.push(...Array(seats).fill(color))
     }
-    const mystery = level.layout === CURRENT_LAYOUT && level.id >= 11 && id > 4
+    const keys = gates.filter(gate => gate.keyBus === id).map(gate => gate.id)
+    const mystery = keys.length === 0 && level.layout === CURRENT_LAYOUT && level.id >= 11 && id > 4
       && (id * 7 + level.id * 3) % (level.id >= 21 ? 9 : 13) === 0
-    return { ...spot, id, color, type, seats, mystery }
+    const bus = { ...spot, id, color, type, seats, mystery }
+    if (keys.length) bus.keys = keys
+    if (level.id >= 43 && type === 'articulated' && id > firstWaiting && late < 0 && id % 20 !== 16) {
+      const other = earlyColors[(earlyColors.indexOf(color) + 1) % earlyColors.length]
+      bus.sections = [{ color, seats: seats / 2 }, { color: other, seats: seats / 2 }]
+    }
+    return bus
   })
   if (compact) {
-    const line = buses.slice(firstWaiting).flatMap(bus =>
-      Array(bus.seats - (delayed.includes(bus.id) ? sample : 0)).fill(bus.color))
+    const line = passengerLine(level, buses.slice(firstWaiting), delayed, sample)
     const visible = line.splice(0, capacity - sample * delayed.length)
     for (let i = 0; i < sample * delayed.length; i++) visible.splice(5 + i * 5, 0, delayedColors[i % delayedColors.length])
-    return { ...level, buses, queue: [...visible, ...waitingPassengers, ...line] }
+    return { ...level, buses, gates, queue: [...visible, ...waitingPassengers, ...line] }
   }
   const queue = regularPassengers.splice(0, capacity)
   // A few riders for each late bus are already visible. Parking all three before
@@ -282,6 +309,51 @@ function challengePuzzle(level) {
   for (const { color, seats } of waves) queue.push(...Array(seats).fill(color))
   queue.push(...regularPassengers)
   return { ...level, buses, queue }
+}
+
+function stationGates(level, parking, occupied, delayed, firstWaiting) {
+  const gates = []
+  const protectedRoute = new Set()
+  let checked = 0
+  for (let id = 0; id < level.gateCount; id++) {
+    const keyBus = firstWaiting + 2 + id * 12 + (level.id - 41) % 3
+    if (delayed.includes(keyBus)) return []
+    // Give the key bus and the current boarding group a guaranteed way out.
+    const clearThrough = Math.min(parking.length - 2, keyBus + 4)
+    while (checked <= clearThrough) {
+      for (const cell of parking[checked++].travel) protectedRoute.add(cell)
+    }
+    for (const bus of delayed) for (const cell of parking[bus].travel) protectedRoute.add(cell)
+    const candidates = new Map()
+    for (let i = clearThrough + 1; i < parking.length; i++) {
+      const bus = parking[i]
+      for (const cell of new Set(bus.travel)) {
+        if (occupied.has(cell) || protectedRoute.has(cell) || gates.some(gate => gate.cell === cell)) continue
+        const score = candidates.get(cell)
+        if (score) score.frequency++
+        else candidates.set(cell, { cell, direction: bus.direction, frequency: 1, distance: i - keyBus })
+      }
+    }
+    const best = [...candidates.values()].sort((a, b) => b.frequency - a.frequency || a.distance - b.distance || a.cell - b.cell)[0]
+    if (!best) return []
+    gates.push({ id, keyBus, cell: best.cell, direction: best.direction })
+  }
+  return gates
+}
+
+function passengerLine(level, buses, delayed, sample) {
+  const riders = buses.map(bus => busSections(bus).flatMap(({ color, seats }) =>
+    Array(seats - (delayed.includes(bus.id) ? sample : 0)).fill(color)))
+  if (level.id < 41) return riders.flat()
+  const groupSize = level.id < 51 ? 2 : 3
+  const line = riders.slice(0, 4).flat()
+  for (let index = 4; index < riders.length; index += groupSize) {
+    const group = riders.slice(index, index + groupSize)
+    const split = queue => Math.floor(queue.length / 2)
+    for (const queue of group) line.push(...queue.slice(0, split(queue)))
+    for (const queue of group) line.push(...queue.slice(split(queue)))
+  }
+  return line
 }
 
 function makePuzzle(level) {
@@ -349,7 +421,7 @@ export function blockers(level, state, bus) {
   return level.buses.filter(other => other.id !== bus.id && onBoard(state, other.id) && other.cells.some(cell => bus.travel.includes(cell)))
 }
 
-export const mysteryHidden = (level, state, bus) => bus.mystery && blockers(level, state, bus).length > 0
+export const mysteryHidden = (level, state, bus) => bus.mystery && (blockers(level, state, bus).length > 0 || Boolean(closedGate(level, state, bus)))
 
 export function move(level, state, id) {
   const bus = level.buses[id]
