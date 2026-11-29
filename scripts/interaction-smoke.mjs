@@ -14,6 +14,7 @@ try {
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
   await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'standalone', { value: true })
     window.startedTones = []
     const { prototype } = window.AudioContext || window.webkitAudioContext
     const create = prototype.createOscillator
@@ -35,6 +36,27 @@ try {
   await page.getByRole('button', { name: 'Schließen' }).tap()
   await page.getByRole('button', { name: 'Losspielen' }).tap()
   await page.locator('.world[data-centerpiece=blumenpark] canvas').waitFor()
+  await page.addStyleTag({ content: '.play-stage { --game-safe-top: 62px; --game-safe-bottom: 34px; }' })
+  const frame = await page.evaluate(() => {
+    const field = document.querySelector('.field')
+    const header = document.querySelector('.game-head')
+    const panorama = document.querySelector('.park-horizon')
+    return {
+      top: field.getBoundingClientRect().top,
+      panoramaTop: panorama.getBoundingClientRect().top,
+      height: field.getBoundingClientRect().height,
+      viewport: innerHeight,
+      controls: header.getBoundingClientRect().top,
+      veil: getComputedStyle(field, '::before').content,
+      filter: getComputedStyle(panorama).filter,
+    }
+  })
+  assert.equal(frame.top, 0)
+  assert.equal(frame.panoramaTop, 0)
+  assert.equal(frame.height, frame.viewport)
+  assert.ok(frame.controls >= 82)
+  assert.equal(frame.veil, 'none')
+  assert.equal(frame.filter, 'none')
 
   const dispatches = await page.evaluate(ids => {
     for (const id of ids) document.querySelector('[data-bus="' + id + '"]').click()

@@ -236,7 +236,7 @@ h1, h2 { font-family: var(--display); }
 html:has(body[data-page='game']), body[data-page='game'] {
   overflow: hidden;
   overscroll-behavior: none;
-  background: #173e4d;
+  background: var(--game-sky, #173e4d);
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
 }
@@ -250,7 +250,7 @@ body[data-page='game'] #screen { min-height: 0; }
   width: min(590px, 100%);
   margin-inline: auto;
   color: #fffaf0;
-  background: var(--theme-road, #233d40);
+  background: var(--game-sky, #173e4d);
   isolation: isolate;
   overflow: hidden;
 }
@@ -264,6 +264,9 @@ body[data-page='game'] #screen { min-height: 0; }
   justify-items: center;
   gap: 9px;
   pointer-events: none;
+}
+.play-stage[data-ios-home] .game-head {
+  top: calc(var(--game-safe-top) + 20px);
 }
 .game-head .icon-button, .game-foot .icon-button {
   width: 48px;
@@ -327,22 +330,13 @@ body[data-page='game'] #screen { min-height: 0; }
   position: absolute;
   inset: 0;
   container-type: size;
-  background: var(--theme-road);
+  background: linear-gradient(var(--game-sky, #173e4d) 0 var(--panorama-depth, 43%), var(--theme-road) 0);
   overflow: hidden;
   touch-action: none;
   user-select: none;
   -webkit-touch-callout: none;
 }
 .field:focus-visible { outline: 2px solid var(--theme-rim); outline-offset: -2px; }
-.field::before {
-  content: '';
-  position: absolute;
-  z-index: 2;
-  inset: 0 0 auto;
-  height: var(--game-safe-top);
-  background: linear-gradient(#07192578, transparent);
-  pointer-events: none;
-}
 .field .world > canvas { position: relative; z-index: 1; }
 .park-horizon {
   position: absolute;
@@ -403,7 +397,6 @@ body[data-page='game'] #screen { min-height: 0; }
   background: #fff7ce45;
   outline: 3px dashed #ffe892;
   outline-offset: 1px;
-  box-shadow: 0 0 15px #ffc541;
 }
 .bus-target.blocked { outline: 2px solid #ffe3c7; outline-offset: 0; }
 .slot-label { pointer-events: none; }

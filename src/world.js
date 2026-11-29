@@ -2,13 +2,13 @@ import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { COLORS, COLOR_GLYPHS, DIRECTIONS, DISTRICTS, MYSTERY_COLOR, MYSTERY_INK, mysteryHidden, onBoard, VEHICLES } from './game.js'
-import { COURSE_PALETTES, districtCenter } from './districts.js'
+import { COURSE_PALETTES, STATION_PALETTES, districtCenter } from './districts.js'
 import { finish } from './finishes.js'
 export { loadFinishes } from './finishes.js'
 import { toyVehicle } from './miniatures.js'
 import { Crowd } from './crowd.js'
 import { PlazaEffects } from './plaza-effects.js'
-import { APRON_EDGE, BAY_ANGLE, BAY_COUNT, BAY_Z, LOT_REAR, LOT_Z, SCENE_FRAME, TERMINAL, bayX, feederWalk, ringBoundary, sceneBounds, walkAt } from './walkway.js'
+import { APRON_EDGE, BAY_ANGLE, BAY_COUNT, BAY_Z, DRIVE_LANE_Z, LOT_FRONT, LOT_REAR, LOT_SIDE_X, LOT_Z, SCENE_FRAME, TERMINAL, bayX, feederWalk, lotGrid, ringBoundary, sceneBounds, walkAt } from './walkway.js'
 
 const root = import.meta.env.BASE_URL
 const materials = new Map()
@@ -103,7 +103,6 @@ function vehicle(color, length, width, showSymbols, type, height) {
   const shell = new T.Group()
   const palette = COLORS[color] ?? MYSTERY_INK
   shell.add(toyVehicle(type, color, width / VEHICLES[type].width))
-  shadow(shell, .11, .16, width * .96, length * .72)
   const y = height + .018
   const roofZ = type === 'van' ? length * .095 : -.03
   const shadowArrow = add(shell, geometry('roof-arrow', arrowShape), paint(palette.dark), 0, y + .015, roofZ + .023)
@@ -141,12 +140,6 @@ function symbolMaterial(color) {
     symbols.set(color, new T.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, toneMapped: false }))
   }
   return symbols.get(color)
-}
-
-function cone(parent, x, z, y = 0) {
-  box(parent, .22, .045, .22, '#f38f69', x, y + .018, z, .02)
-  cylinder(parent, .084, .25, '#f47a48', x, y + .14, z, .027)
-  cylinder(parent, .064, .050, '#fff1d3', x, y + .137, z, .051)
 }
 
 function sceneFor(district) {
@@ -257,8 +250,6 @@ function islandSurface(parent, district, color) {
   add(parent, shape, color, 0, .092)
 }
 
-const LOT_FRONT = -.54
-const DRIVE_LANE_Z = -.66
 const PARKED_SCALE = { car: .96, van: .94, bus: .74, shuttle: .96, articulated: .58 }
 
 function modelSize(type, scale) {
@@ -325,13 +316,6 @@ function makeRoundabout(group, id, theme) {
   ring(group, id, -.014, .031, stone, .111)
   ring(group, id, -.035, -.012, edging, .098)
 
-  const crossingZ = APRON_EDGE - .62
-  slab(group, 2.61, 1.41, .18, crossingZ, .019, darkEdge)
-  slab(group, 2.48, 1.39, .16, crossingZ, .029, edging)
-  for (const side of [-1, 1]) {
-    for (let i = 0; i < 5; i++) box(group, .085, .014, .16, stone, side * 1.13, .040, crossingZ + (i - 2) * .23, .005)
-  }
-
   const divider = texturedSurface('paving', theme.color)
   for (let i = 0; i < 30; i++) {
     const phase = i / 30
@@ -342,51 +326,120 @@ function makeRoundabout(group, id, theme) {
   }
 }
 
-function gameScenery(group, district) {
-  const road = new T.Color(district.road)
-  const shade = amount => road.clone().multiplyScalar(amount).getStyle()
-  const apron = texturedSurface('asphalt', shade(.85))
-  const dock = texturedSurface('paving', shade(1.02))
-  const lot = texturedSurface('asphalt', shade(.80))
-  const edging = texturedSurface('paving', '#806c66')
-  const trim = texturedSurface('paving', district.rim)
-  floor(group, 34, 25, APRON_EDGE + 12.5, .012, apron)
-
-  const apronTrim = texturedSurface('paving', new T.Color(district.rim).lerp(new T.Color(district.road), .42).getStyle())
-  slab(group, 13.6, .36, .08, APRON_EDGE + .14, .034, edging)
-  slab(group, 13.6, .22, .08, APRON_EDGE + .09, .042, apronTrim)
-  slab(group, 11.98, 2.75, .76, -2.19, .047, edging)
-  slab(group, 11.81, 2.65, .72, -2.19, .060, trim)
-  slab(group, 11.44, 2.36, .64, -2.11, .074, dock)
-  const depth = LOT_REAR - LOT_FRONT
-  const center = (LOT_REAR + LOT_FRONT) * .5
-  slab(group, 12.10, depth, .68, center, .044, edging)
-  slab(group, 12.03, depth - .08, .62, center, .056, trim)
-  slab(group, 11.78, depth - .33, .49, center, .070, lot)
-
-  const roadPaint = texturedSurface('paving', new T.Color(district.color).lerp(road, .42).getStyle())
-  for (let i = -6; i <= 6; i++) {
-    const x = i * .85
-    box(group, .44, .009, .035, roadPaint, x, .080, LOT_REAR - .44, .004)
-    box(group, .44, .009, .041, roadPaint, x, .080, LOT_FRONT + .46, .004)
-    if (Math.abs(i) < 5) box(group, .29, .009, .040, roadPaint, x * 1.18, .025, -.75, .004)
+let stopSign
+function stationSign(group, x, z, metal) {
+  if (!stopSign) {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 128
+    const ctx = canvas.getContext('2d')
+    ctx.fillStyle = '#fcdb74'
+    ctx.fillRect(0, 0, 128, 128)
+    ctx.beginPath()
+    ctx.arc(64, 64, 51, 0, Math.PI * 2)
+    ctx.lineWidth = 9
+    ctx.strokeStyle = '#286340'
+    ctx.stroke()
+    ctx.fillStyle = '#215c3c'
+    ctx.textAlign = 'center'
+    ctx.font = 'bold 74px sans-serif'
+    ctx.fillText('H', 64, 90)
+    const texture = new T.CanvasTexture(canvas)
+    texture.colorSpace = T.SRGBColorSpace
+    stopSign = new T.MeshBasicMaterial({ map: texture, toneMapped: false })
   }
+  cylinder(group, .034, 1.04, metal, x, .56, z)
+  const disk = geometry('station-sign', () => new T.CircleGeometry(.195, 24))
+  add(group, disk, stopSign, x, 1.09, z + .024)
+}
+
+function shelter(group, x, z, stone, metal, canopy) {
+  box(group, 2.56, .10, .76, stone, x, .075, z, .075)
   for (const side of [-1, 1]) {
-    for (let i = 0; i < 9; i++) {
-      box(group, .035, .009, .50, roadPaint, side * 5.62, .080, .4 + i * 1.36, .004)
-    }
-    cone(group, side * 5.73, LOT_FRONT + .28, .074)
-    cone(group, side * 5.73, LOT_REAR - .26, .074)
-    dockLantern(group, side * 5.65, -1.33)
-    for (const z of [-2.65, -2.21]) {
-      const bollard = cylinder(group, .10, .31, edging, side * 5.55, .23, z, .079)
-      cylinder(group, .085, .063, trim, bollard.position.x, .34, z)
+    box(group, .080, .60, .08, metal, x + side * 1.04, .40, z - .245, .016)
+    box(group, .10, .23, .31, metal, x + side * .73, .21, z + .11, .016)
+  }
+  box(group, 1.73, .36, .055, canopy, x, .41, z - .26, .022)
+  box(group, 1.79, .068, .31, stone, x, .30, z + .11, .026)
+  box(group, 2.54, .115, .84, metal, x, .755, z, .060)
+  box(group, 2.49, .115, .82, canopy, x, .808, z - .027, .046)
+  box(group, 2.38, .028, .058, stone, x, .837, z + .363, .010)
+  for (const offset of [-.80, 0, .80]) box(group, .023, .023, .695, stone, x + offset, .872, z - .038, .009)
+}
+
+function pavedWalk(group, station, curb) {
+  const width = 1.94
+  const start = -4.80
+  const end = -3.20
+  const stone = new T.Color(station.stone)
+  slab(group, width + .16, end - start, .12, (end + start) / 2, .024, curb)
+  for (let row = 0; row < 5; row++) {
+    for (let column = 0; column < 4; column++) {
+      const tint = stone.clone().lerp(new T.Color(station.curb), ((row * 3 + column * 2) % 5) * .10).getStyle()
+      box(group, .446, .019, .295, texturedSurface('paving', tint), (column - 1.5) * .464, .037, start + .17 + row * .32, .012)
     }
   }
 }
 
-const bayStyles = new Map()
+function gameScenery(group, district, station) {
+  const road = new T.Color(district.road).lerp(new T.Color('#6e7682'), .68)
+  const shade = amount => road.clone().multiplyScalar(amount).getStyle()
+  const asphalt = texturedSurface('asphalt', shade(.97))
+  const sideStreet = texturedSurface('asphalt', shade(1.29))
+  const lot = texturedSurface('asphalt', shade(1.10))
+  const stone = texturedSurface('paving', new T.Color(station.stone).lerp(new T.Color(station.curb), .36).getStyle())
+  const curb = texturedSurface('paving', station.curb)
+  const roadPaint = '#e9e5dc'
+  const metal = new T.Color(station.canopy).multiplyScalar(.44).getStyle()
+  const canopy = texturedSurface('paving', new T.Color(station.canopy).lerp(new T.Color('#d8ede8'), .22).getStyle())
+  const streetBack = -.89
+  const platformZ = -3.91
 
+  floor(group, 48, 25, APRON_EDGE + 12.5, .012, asphalt)
+  floor(group, 48, LOT_FRONT - streetBack, (LOT_FRONT + streetBack) / 2, .032, sideStreet)
+  floor(group, 11.83, LOT_REAR - LOT_FRONT, LOT_Z, .040, lot)
+
+  slab(group, 13.4, .93, .12, APRON_EDGE + .46, .032, stone)
+  slab(group, 12.05, .100, .045, -3.43, .049, curb)
+  pavedWalk(group, station, curb)
+  for (let slot = 0; slot < BAY_COUNT; slot++) {
+    for (let stud = -2; stud <= 2; stud++) {
+      box(group, .091, .024, .056, curb, bayX(slot) + stud * .14 - .23, .057, -3.36, .012)
+    }
+  }
+  for (const side of [-1, 1]) {
+    shelter(group, side * 3.54, platformZ, curb, metal, canopy)
+    stationSign(group, side * 1.48, platformZ - .08, metal)
+    dockLantern(group, side * 5.42, platformZ)
+
+    for (let i = 0; i < 6; i++) {
+      const x = side * (1.57 + i * .97)
+      box(group, .57, .010, .045, roadPaint, x, .041, -.11, .006)
+    }
+    const roadArrow = add(group, geometry('roof-arrow', arrowShape), paint(roadPaint), side * 4.71, .042, side < 0 ? -.52 : .46)
+    roadArrow.rotation.y = side * Math.PI / 2
+    roadArrow.scale.setScalar(.68)
+
+    box(group, .44, .08, LOT_REAR - LOT_FRONT - .41, stone, side * 6.23, .048, LOT_Z + .11, .035)
+    box(group, .078, .095, LOT_REAR - LOT_FRONT - .43, curb, side * 6.03, .051, LOT_Z + .11, .029)
+    for (let i = 0; i < 9; i++) {
+      box(group, .041, .010, .45, roadPaint, side * 5.74, .049, LOT_FRONT + .48 + i * 1.25, .007)
+    }
+    for (const z of [LOT_FRONT + .39, LOT_REAR - .30]) {
+      const x = side * 5.93
+      box(group, .14, .021, .31, metal, x, .053, z, .012)
+      for (let i = -2; i <= 2; i++) box(group, .114, .009, .016, curb, x, .068, z + i * .044, .003)
+    }
+  }
+  for (let i = 0; i < 6; i++) box(group, .93, .011, .116, roadPaint, .18, .042, -.63 + i * .256, .008)
+  for (let i = -5; i <= 5; i++) {
+    box(group, .47, .010, .038, roadPaint, i * 1.03, .049, LOT_REAR - .36, .005)
+    if (Math.abs(i) > 1) box(group, .47, .009, .036, roadPaint, i * 1.03, .051, LOT_FRONT + .14, .005)
+  }
+  box(group, 12.50, .078, .33, stone, 0, .035, LOT_REAR + .22, .048)
+  box(group, 12.18, .073, .072, curb, 0, .046, LOT_REAR + .08, .028)
+}
+
+const bayStyles = new Map()
 function bayMaterial(accent, locked) {
   const key = accent + ':' + locked
   if (bayStyles.has(key)) return bayStyles.get(key)
@@ -396,53 +449,39 @@ function bayMaterial(accent, locked) {
   const ctx = canvas.getContext('2d')
   ctx.scale(2, 2)
   ctx.beginPath()
-  ctx.roundRect(9, 10, 110, 236, 18)
-  ctx.save()
-  ctx.clip()
-  const fill = ctx.createLinearGradient(0, 0, 93, 245)
-  fill.addColorStop(0, locked ? '#37353b' : '#303a43')
-  fill.addColorStop(.40, locked ? '#46505c' : '#465769')
-  fill.addColorStop(1, locked ? '#3e404c' : '#374652')
-  ctx.fillStyle = fill
-  ctx.fillRect(0, 0, 128, 256)
-  const grain = finish('paving')?.image
-  if (grain) {
-    ctx.globalCompositeOperation = 'overlay'
-    ctx.globalAlpha = .52
-    ctx.drawImage(grain, 0, 0, 128, 128)
-    ctx.drawImage(grain, 0, 128, 128, 128)
-    ctx.globalCompositeOperation = 'source-over'
-    ctx.globalAlpha = 1
-  }
+  ctx.moveTo(12, 225)
+  ctx.lineTo(12, 29)
+  ctx.quadraticCurveTo(12, 14, 27, 14)
+  ctx.lineTo(101, 14)
+  ctx.quadraticCurveTo(116, 14, 116, 29)
+  ctx.lineTo(116, 225)
+  ctx.lineWidth = 4
+  ctx.strokeStyle = locked ? '#e8ded39a' : '#ede9da'
+  if (locked) ctx.setLineDash([9, 6])
+  ctx.stroke()
+
   if (locked) {
-    ctx.strokeStyle = '#dbcbad2d'
-    ctx.lineWidth = 8
-    for (let y = 0; y < 360; y += 23) {
+    ctx.beginPath()
+    ctx.roundRect(15, 17, 98, 211, 13)
+    ctx.clip()
+    ctx.setLineDash([])
+    ctx.strokeStyle = '#e3d0ad26'
+    ctx.lineWidth = 6
+    for (let y = 30; y < 346; y += 23) {
       ctx.beginPath()
       ctx.moveTo(9, y - 105)
       ctx.lineTo(120, y)
       ctx.stroke()
     }
+  } else {
+    ctx.fillStyle = accent
+    ctx.fillRect(31, 19, 66, 6)
+    ctx.fillStyle = '#ffffffa8'
+    ctx.fillRect(48, 20, 32, 2)
   }
-  for (const x of [19, 94]) {
-    ctx.fillStyle = '#132228'
-    ctx.fillRect(x + 1, 28, 15, 7)
-    ctx.fillStyle = locked ? '#a19a91' : accent
-    ctx.fillRect(x, 27, 14, 5)
-  }
-  ctx.restore()
-  ctx.beginPath()
-  ctx.roundRect(9, 10, 110, 236, 18)
-  ctx.lineWidth = 8
-  ctx.strokeStyle = '#1b2330'
-  ctx.stroke()
-  ctx.lineWidth = locked ? 2.4 : 3.5
-  ctx.strokeStyle = locked ? '#ddd2bb' : accent
-  if (locked) ctx.setLineDash([9, 6])
-  ctx.stroke()
   const texture = new T.CanvasTexture(canvas)
   texture.colorSpace = T.SRGBColorSpace
-  const material = new T.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, toneMapped: false })
+  const material = new T.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, alphaTest: .06, toneMapped: false })
   bayStyles.set(key, material)
   return material
 }
@@ -537,10 +576,11 @@ export class World {
     this.bumping = new Set()
     this.parkingQueue = Promise.resolve()
     const district = DISTRICTS[level.district]
-    this.cellX = Math.min(10.8 / level.width, 1.37)
-    this.cellZ = Math.min(12.2 / level.height, 1.54)
+    const { cellX, cellZ } = lotGrid(level)
+    this.cellX = cellX
+    this.cellZ = cellZ
     makeRoundabout(this.scenery, level.district, district)
-    gameScenery(this.scenery, district)
+    gameScenery(this.scenery, district, STATION_PALETTES[level.district])
     mergeScenery(this.scenery)
     const sculpture = new T.Sprite(new T.SpriteMaterial({ transparent: true, alphaTest: .025, toneMapped: false }))
     sculpture.position.set(0, .18, TERMINAL.z - .15)
@@ -600,7 +640,7 @@ export class World {
     this.render()
   }
 
-  center(bus, y = .077) {
+  center(bus, y = .055) {
     const step = DIRECTIONS[bus.direction]
     const back = (bus.length - 1) / 2
     return new T.Vector3(
@@ -627,7 +667,7 @@ export class World {
 
   busBox(bus) {
     const { length, width, height } = this.dimensions(bus)
-    const point = this.center(bus, .077 + height * .73)
+    const point = this.center(bus, .055 + height * .73)
     const heading = this.heading(bus)
     const front = point.clone().add(new T.Vector3(-Math.sin(heading) * length / 2, 0, -Math.cos(heading) * length / 2))
     const side = point.clone().add(new T.Vector3(Math.cos(heading) * width / 2, 0, -Math.sin(heading) * width / 2))
@@ -642,7 +682,7 @@ export class World {
   }
 
   slotPoint(index) {
-    return new T.Vector3(bayX(index), .109, BAY_Z)
+    return new T.Vector3(bayX(index), .055, BAY_Z)
   }
 
   paintBays(state) {
@@ -661,6 +701,7 @@ export class World {
       const color = vehicle ? COLORS[vehicle.color].hex : locked ? '#d4ced7' : '#c8eaff'
       const bay = add(this.bays, tile, bayMaterial(color, locked))
       bay.position.copy(this.slotPoint(i))
+      bay.position.y = .024
       bay.position.z += .04
       bay.rotation.y = BAY_ANGLE
     }
@@ -723,16 +764,16 @@ export class World {
     const dx = direction.x * this.cellX
     const dz = direction.y * this.cellZ
     const edgeZ = direction.y > 0 ? LOT_REAR - .17 : roadZ
-    const across = dx ? (direction.x * 5.70 - start.x) / dx : Infinity
+    const across = dx ? (direction.x * LOT_SIDE_X - start.x) / dx : Infinity
     const depth = dz ? (edgeZ - start.z) / dz : Infinity
     const distance = Math.min(across, depth)
     const edge = new T.Vector3(start.x + distance * dx, start.y, start.z + distance * dz)
     const slot = this.slotPoint(slotIndex)
-    const lane = (direction.x || Math.sign(edge.x) || 1) * 5.70
+    const lane = (direction.x || Math.sign(edge.x) || 1) * LOT_SIDE_X
     const points = [start, edge]
-    if (depth < across && direction.y > 0) points.push(new T.Vector3(lane, .13, edge.z))
-    if (edge.z > roadZ + .01) points.push(new T.Vector3(lane, .15, roadZ))
-    const entry = new T.Vector3(slot.x + Math.tan(BAY_ANGLE) * (roadZ - slot.z), .15, roadZ)
+    if (depth < across && direction.y > 0) points.push(new T.Vector3(lane, start.y, edge.z))
+    if (edge.z > roadZ + .01) points.push(new T.Vector3(lane, start.y, roadZ))
+    const entry = new T.Vector3(slot.x + Math.tan(BAY_ANGLE) * (roadZ - slot.z), start.y, roadZ)
     const approach = drivingCurve(points)
     const docking = drivingCurve([points.at(-1), entry, slot])
     const from = this.dimensions(bus)
@@ -785,7 +826,7 @@ export class World {
     if (!object || this.reduceMotion || this.contextLost) return
     this.parkedMeshes.delete(id)
     const from = object.position.clone()
-    const exit = slot < 3 ? -7 : 7
+    const exit = (slot < 3 ? -1 : 1) * (this.camera.right + 1.6)
     const road = new T.Vector3(from.x + Math.tan(BAY_ANGLE) * (DRIVE_LANE_Z - from.z), from.y, DRIVE_LANE_Z)
     const path = drivingCurve([from, road, new T.Vector3(exit, from.y, road.z)])
     this.useParkingAisle(() => this.animate(Math.max(710, path.getLength() * 91), time => {

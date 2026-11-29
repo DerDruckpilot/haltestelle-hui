@@ -5,11 +5,11 @@ import {
   Star, Sun, Triangle, Undo2, Users, Volume2, X, Zap, Wind,
 } from 'lucide'
 import { COLORS, CURRENT_LAYOUT, DIRECTIONS, DISTRICTS, getLevel, LEVELS, MYSTERY_INK, mysteryHidden, remaining, VEHICLES } from './game.js'
-import { districtArt } from './districts.js'
+import { STATION_PALETTES, districtArt } from './districts.js'
 import { AVATARS, balance, buyPlace, cleared, nextLevel, placesFor, readData, writeData } from './storage.js'
 import { LEVEL_COINS, PLACE_PRICES, START_PLACES, copyTraffic, createTraffic, dispatch, freeBay, loadTraffic, serializeTraffic, settleTraffic, tickTraffic, trafficHint } from './traffic.js'
 import { Sound } from './sound.js'
-import { APRON_EDGE, BAY_COUNT, BAY_Z, LOT_Z, bayX, projectGround, sceneBounds } from './walkway.js'
+import { APRON_EDGE, BAY_COUNT, BAY_Z, LOT_Z, bayX, lotGrid, projectGround, sceneBounds } from './walkway.js'
 import './style.css'
 import './menus.css'
 
@@ -40,6 +40,8 @@ const app = document.querySelector('#app')
 app.innerHTML = '<div id="screen"></div><dialog id="dialog"></dialog><div id="notice" class="notice" role="status"></div>'
 const screen = document.querySelector('#screen')
 const dialog = document.querySelector('#dialog')
+const themeColor = document.querySelector('meta[name="theme-color"]')
+const defaultThemeColor = themeColor.content
 const data = readData()
 const profile = () => data.profiles[data.active]
 const sound = new Sound(() => profile().settings)
@@ -229,6 +231,7 @@ function fitGameToViewport() {
   }
   const stage = document.querySelector('.play-stage')
   if (!stage) return
+  stage.toggleAttribute('data-ios-home', navigator.standalone === true)
   stage.style.setProperty('--game-viewport-height', Math.floor(height) + 'px')
   const box = stage.getBoundingClientRect()
   const horizon = projectGround(0, .012, APRON_EDGE, sceneBounds(box.width, box.height))
@@ -252,9 +255,14 @@ function mount(nextPage) {
   document.body.dataset.page = page
   const district = page === 'game' ? DISTRICTS[round.level.district] : null
   if (district) {
+    const { sky } = STATION_PALETTES[round.level.district]
+    document.documentElement.style.setProperty('--game-sky', sky)
+    themeColor.content = sky
     app.dataset.theme = district.art
     for (const key of ['base', 'control', 'rim', 'road', 'color', 'ink']) app.style.setProperty('--theme-' + key, district[key])
   } else {
+    document.documentElement.style.removeProperty('--game-sky')
+    themeColor.content = defaultThemeColor
     delete app.dataset.theme
     app.removeAttribute('style')
   }
@@ -353,8 +361,7 @@ function positionBoard(view, vehiclesChanged = true) {
   if (!board || page !== 'game') return
   const { level } = round
   const frame = sceneBounds(board.clientWidth || 1, board.clientHeight || 1)
-  const cellX = Math.min(10.8 / level.width, 1.37)
-  const cellZ = Math.min(12.2 / level.height, 1.54)
+  const { cellX, cellZ } = lotGrid(level)
   board.classList.toggle('projected', !!view)
   for (const button of vehiclesChanged ? board.querySelectorAll('[data-bus]') : []) {
     const bus = level.buses[+button.dataset.bus]
@@ -380,7 +387,7 @@ function positionBoard(view, vehiclesChanged = true) {
       point.z += .99
       point.x += .24
     }
-    const pos = point ? view.project(point) : projectGround(bayX(index) + (locked ? 0 : .24), .109, BAY_Z + (locked ? -.07 : .99), frame)
+    const pos = point ? view.project(point) : projectGround(bayX(index) + (locked ? 0 : .24), .055, BAY_Z + (locked ? -.07 : .99), frame)
     slot.style.left = toPercent(pos.x)
     slot.style.top = toPercent(pos.y)
   }

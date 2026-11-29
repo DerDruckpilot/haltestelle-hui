@@ -9,13 +9,16 @@ export const RING_SIZE = 14 * RING_LANES
 export const LEGACY_RING_SIZE = 112
 export const INLET_VISIBLE = 45
 export const CROWD_LIMIT = RING_SIZE + INLET_VISIBLE * 2
-export const LOT_Z = 6.25
+export const LOT_FRONT = 1.08
 export const LOT_REAR = 12.51
+export const LOT_Z = (LOT_FRONT + LOT_REAR) * .5
+export const DRIVE_LANE_Z = .40
+export const LOT_SIDE_X = 5.70
 export const BAY_COUNT = 7
 export const BAY_Z = -2.02
 export const BAY_DOOR_Z = -1.64
 export const BAY_ANGLE = .24
-export const APRON_EDGE = -3.57
+export const APRON_EDGE = -4.32
 
 // Radius, render shape, and phase of the eight district walks. Rendering and
 // crowd movement sample the same curves, including where the queues join.
@@ -33,6 +36,13 @@ const lerp = (a, b, t) => a + (b - a) * t
 const power = (value, exponent) => Math.sign(value) * Math.abs(value) ** exponent
 
 export const bayX = slot => (slot - (BAY_COUNT - 1) / 2) * 1.47 + .18
+
+export function lotGrid(level) {
+  return {
+    cellX: Math.min(10.8 / level.width, 1.37),
+    cellZ: Math.min((LOT_REAR - LOT_FRONT - .70) / level.height, 1.54),
+  }
+}
 
 export function sceneBounds(width, height) {
   const aspect = width / height

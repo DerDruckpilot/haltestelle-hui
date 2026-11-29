@@ -13,6 +13,18 @@ export const DISTRICTS = [
 export const districtArt = district => 'art/panoramen/' + district.art + '.webp'
 export const districtCenter = district => 'art/kreisel/' + district.art + '.webp'
 
+// The sky tint follows each panorama. The platform stone picks up its foreground paving.
+export const STATION_PALETTES = [
+  ['#086fd4', '#d9ae98', '#f4d2ad', '#226052'],
+  ['#428bcf', '#e0ba88', '#ffdda1', '#a24d36'],
+  ['#3174c5', '#a9b9dc', '#dce6f6', '#4a55a4'],
+  ['#182a7e', '#7b729f', '#d7c0ac', '#41376f'],
+  ['#455f8c', '#708ba1', '#b7d6db', '#2d5772'],
+  ['#608cc6', '#b88e63', '#ebbd86', '#763e2d'],
+  ['#a13f39', '#886b5e', '#cf9b80', '#763a33'],
+  ['#12768e', '#9eb7c8', '#d9e9ef', '#235a70'],
+].map(([sky, stone, curb, canopy]) => ({ sky, stone, curb, canopy }))
+
 // The pavement, walking lane, island, and inlay share each district's scene palette.
 export const COURSE_PALETTES = [
   ['#a8a87c', '#567569', '#769d78', '#ffe0ad'],
