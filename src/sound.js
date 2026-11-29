@@ -13,48 +13,98 @@ const tune = [60, 64, 67, null, 69, 67, 64, null, 62, 65, 69, null, 71, 69, 65, 
 export class Sound {
   constructor(settings) {
     this.settings = settings
-    document.addEventListener('visibilitychange', () => this.sync())
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && this.context) this.unlock()
+      else this.sync()
+    })
   }
 
   unlock() {
-    const ctx = window.AudioContext || window.webkitAudioContext
-    if (!ctx) return
-    this.context ??= new ctx()
-    if (this.context.state !== 'running') this.context.resume().catch(() => {})
+    const Audio = window.AudioContext || window.webkitAudioContext
+    const { sounds, music } = this.settings()
+    if (!Audio || (!sounds && !music)) return
+    if (!this.context || this.context.state === 'closed') {
+      try {
+        this.context = new Audio()
+      } catch {
+        return
+      }
+      this.effects = this.context.createGain()
+      this.music = this.context.createGain()
+      this.effects.connect(this.context.destination)
+      this.music.connect(this.context.destination)
+      this.context.addEventListener('statechange', () => this.sync())
+    }
     this.sync()
+    if (this.context.state !== 'running') {
+      // Call resume during the gesture and allow the trigger sound to follow it.
+      this.resuming = this.context.resume().then(() => this.sync(), () => {})
+    }
   }
 
-  tone(note, length, start, volume, wave = 'sine') {
-    if (!this.context || this.context.state !== 'running') return
-    const time = this.context.currentTime + start
-    const oscillator = this.context.createOscillator()
-    const envelope = this.context.createGain()
+  tone(note, length, start, volume, output, wave = 'sine') {
+    const ctx = this.context
+    if (ctx.state !== 'running') return
+    const time = ctx.currentTime + start
+    const oscillator = ctx.createOscillator()
+    const envelope = ctx.createGain()
     oscillator.type = wave
     oscillator.frequency.value = 440 * 2 ** ((note - 69) / 12)
     envelope.gain.setValueAtTime(.0001, time)
     envelope.gain.exponentialRampToValueAtTime(volume, time + .018)
     envelope.gain.exponentialRampToValueAtTime(.0001, time + length)
-    oscillator.connect(envelope).connect(this.context.destination)
+    oscillator.connect(envelope).connect(output)
+    oscillator.onended = () => {
+      oscillator.disconnect()
+      envelope.disconnect()
+    }
     oscillator.start(time)
     oscillator.stop(time + length)
   }
 
   play(key) {
-    if (this.settings().sounds) melodies[key]?.forEach(([note, length, start, gain]) => this.tone(note, length, start, gain))
+    if (!this.context || !this.settings().sounds || document.hidden) return
+    const triggered = performance.now()
+    const playMelody = () => {
+      if (!this.settings().sounds || document.hidden || performance.now() - triggered > 900) return
+      for (const [note, length, start, gain] of melodies[key] ?? []) {
+        this.tone(note, length, start, gain * 1.35, this.effects)
+      }
+    }
+    if (this.context.state === 'running') playMelody()
+    else this.resuming?.then(playMelody)
   }
 
   sync() {
-    if (!this.settings().music || !this.context || document.hidden || this.paused) {
+    const { sounds, music } = this.settings()
+    const foreground = !document.hidden
+    const session = navigator.audioSession
+    if (session && this.context) {
+      const type = foreground && (sounds || music) ? 'playback' : 'auto'
+      try {
+        if (session.type !== type) session.type = type
+      } catch {
+        // The audio graph also works in browsers without session routing.
+      }
+    }
+    if (this.context) {
+      this.effects.gain.value = sounds && foreground ? 1 : 0
+      this.music.gain.value = music && foreground ? 1 : 0
+    }
+    if (!music || !foreground || this.context?.state !== 'running') {
       clearInterval(this.timer)
       this.timer = undefined
-      return
+    } else if (!this.timer) {
+      this.playBeat()
+      this.timer = setInterval(() => this.playBeat(), 290)
     }
-    if (this.timer) return
-    this.timer = setInterval(() => {
-      const note = tune[(this.beat ??= 0) % tune.length]
-      if (note) this.tone(note, .31, 0, .018, 'triangle')
-      if (this.beat % 4 === 0) this.tone((note || 60) - 12, .44, 0, .016)
-      this.beat++
-    }, 290)
+  }
+
+  playBeat() {
+    this.beat ??= 0
+    const note = tune[this.beat % tune.length]
+    if (note) this.tone(note, .31, 0, .056, this.music, 'triangle')
+    if (this.beat % 4 === 0) this.tone((note || 60) - 12, .44, 0, .038, this.music)
+    this.beat++
   }
 }

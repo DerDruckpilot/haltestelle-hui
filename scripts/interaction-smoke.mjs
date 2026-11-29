@@ -1,0 +1,57 @@
+import assert from 'node:assert/strict'
+import { devices, webkit } from 'playwright'
+import { blockers, getLevel } from '../src/game.js'
+import { createTraffic } from '../src/traffic.js'
+
+const level = getLevel(1)
+const start = createTraffic(level)
+const free = level.buses.filter(bus => blockers(level, start, bus).length === 0).slice(0, 4).map(bus => bus.id)
+const phone = devices['iPhone 16 Pro Max']
+const browser = await webkit.launch()
+try {
+  const page = await browser.newPage({ ...phone, viewport: phone.screen, deviceScaleFactor: 1.25 })
+  page.setDefaultTimeout(20000)
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.addInitScript(() => {
+    window.startedTones = []
+    const { prototype } = window.AudioContext || window.webkitAudioContext
+    const create = prototype.createOscillator
+    prototype.createOscillator = function () {
+      const oscillator = create.call(this)
+      const start = oscillator.start.bind(oscillator)
+      oscillator.start = time => {
+        if (this.state === 'running') window.startedTones.push(oscillator.type)
+        start(time)
+      }
+      return oscillator
+    }
+  })
+  await page.goto(process.env.HUI_URL || 'http://127.0.0.1:4187/', { waitUntil: 'domcontentloaded' })
+  await page.getByRole('button', { name: 'Einstellungen', exact: true }).tap()
+  await page.waitForFunction(() => window.startedTones.includes('sine'))
+  await page.getByRole('checkbox', { name: /^Musik/ }).tap()
+  await page.waitForFunction(() => window.startedTones.includes('triangle'))
+  await page.getByRole('button', { name: 'Schließen' }).tap()
+  await page.getByRole('button', { name: 'Losspielen' }).tap()
+  await page.locator('.world[data-centerpiece=blumenpark] canvas').waitFor()
+
+  const dispatches = await page.evaluate(ids => {
+    for (const id of ids) document.querySelector('[data-bus="' + id + '"]').click()
+    const reservations = [...document.querySelectorAll('.bay-on-way')].map(tag => +tag.closest('[data-slot]').dataset.slot)
+    const fourthWaits = Boolean(document.querySelector('[data-bus="' + ids.at(-1) + '"]'))
+    document.querySelector('[data-action="pause"]').click()
+    return { reservations, fourthWaits }
+  }, free)
+  assert.deepEqual(dispatches, { reservations: [0, 1, 2], fourthWaits: true })
+  assert.equal(await page.locator('.bay-on-way').count(), 3)
+  await page.getByRole('button', { name: 'Weiterfahren' }).tap()
+  await page.waitForFunction(() => !document.querySelector('.bay-on-way'), undefined, { timeout: 25000 })
+  await page.getByRole('button', { name: 'Zurück', exact: true }).tap()
+  assert.equal(await page.locator('.bay-on-way').count(), 0)
+  assert.equal(await page.locator('[data-bus="' + free[2] + '"]').count(), 1)
+  assert.deepEqual(errors, [])
+  console.log('WebKit · Spielgeräusch, Musik, drei gleichzeitige Fahrten, Pause und Undo geprüft')
+} finally {
+  await browser.close()
+}

@@ -533,6 +533,9 @@ export class World {
     this.scene.add(this.scenery, this.buses, this.platforms, this.bays)
     this.busMeshes = new Map()
     this.parkedMeshes = new Map()
+    this.driving = new Map()
+    this.bumping = new Set()
+    this.parkingQueue = Promise.resolve()
     const district = DISTRICTS[level.district]
     this.cellX = Math.min(10.8 / level.width, 1.37)
     this.cellZ = Math.min(12.2 / level.height, 1.54)
@@ -691,7 +694,7 @@ export class World {
         busMesh.userData.hidden = hidden
         this.busMeshes.set(bus.id, busMesh)
         this.buses.add(busMesh)
-      } else if (!present && object && this.driving !== bus.id) {
+      } else if (!present && object && !this.driving.has(bus.id)) {
         this.busMeshes.delete(bus.id)
         object.removeFromParent()
       }
@@ -714,7 +717,7 @@ export class World {
   async slide(bus, slotIndex) {
     const object = this.busMeshes.get(bus.id)
     if (this.reduceMotion || !object || this.contextLost) return
-    const start = object.position.clone()
+    const start = this.center(bus)
     const direction = DIRECTIONS[bus.direction]
     const roadZ = DRIVE_LANE_Z
     const dx = direction.x * this.cellX
@@ -730,24 +733,50 @@ export class World {
     if (depth < across && direction.y > 0) points.push(new T.Vector3(lane, .13, edge.z))
     if (edge.z > roadZ + .01) points.push(new T.Vector3(lane, .15, roadZ))
     const entry = new T.Vector3(slot.x + Math.tan(BAY_ANGLE) * (roadZ - slot.z), .15, roadZ)
-    points.push(entry, slot)
-    const path = drivingCurve(points)
+    const approach = drivingCurve(points)
+    const docking = drivingCurve([points.at(-1), entry, slot])
     const from = this.dimensions(bus)
     const to = modelSize(from.type, PARKED_SCALE[from.type])
     const dockScale = to.width / from.width
-    this.driving = bus.id
+    const clearance = Promise.withResolvers()
+    const needed = [...this.driving.values()].filter(move => move.bus.cells.some(cell => bus.travel.includes(cell)))
+    this.driving.set(bus.id, { bus, clear: clearance.promise })
+    const drive = (path, duration, onProgress) => this.animate(duration, time => {
+      const progress = travelProgress(time)
+      object.position.copy(path.getPoint(progress))
+      const tangent = path.getTangent(progress)
+      object.rotation.y = Math.atan2(-tangent.x, -tangent.z)
+      onProgress(progress)
+    })
     try {
-      const travelTime = Math.max(760, path.getLength() * 91)
-      await this.animate(travelTime, time => {
-        const progress = travelProgress(time)
-        object.position.copy(path.getPoint(progress))
-        const tangent = path.getTangent(progress)
-        object.rotation.y = Math.atan2(-tangent.x, -tangent.z)
-        const dock = Math.max(0, (progress - .67) / .33)
-        object.scale.setScalar(T.MathUtils.lerp(1, dockScale, dock))
+      if (needed.length) await Promise.all(needed.map(move => move.clear))
+      if (this.disposed) return
+      const distance = approach.getLength()
+      if (distance > .001) await drive(approach, Math.max(290, distance * 83), progress => {
+        if (distance * progress >= from.length * 1.1) clearance.resolve()
       })
+      clearance.resolve()
+      if (this.disposed) return
+
+      // Independent departures can move at once. Only the aisle at the bays is shared.
+      await this.useParkingAisle(() => drive(docking, Math.max(375, docking.getLength() * 93), progress => {
+        object.scale.setScalar(T.MathUtils.lerp(1, dockScale, progress))
+      }))
     } finally {
-      this.driving = undefined
+      clearance.resolve()
+      this.driving.delete(bus.id)
+    }
+  }
+
+  async useParkingAisle(travel) {
+    const previous = this.parkingQueue
+    const turn = Promise.withResolvers()
+    this.parkingQueue = turn.promise
+    try {
+      await previous
+      if (!this.disposed && !this.contextLost) await travel()
+    } finally {
+      turn.resolve()
     }
   }
 
@@ -759,23 +788,29 @@ export class World {
     const exit = slot < 3 ? -7 : 7
     const road = new T.Vector3(from.x + Math.tan(BAY_ANGLE) * (DRIVE_LANE_Z - from.z), from.y, DRIVE_LANE_Z)
     const path = drivingCurve([from, road, new T.Vector3(exit, from.y, road.z)])
-    this.animate(Math.max(710, path.getLength() * 91), time => {
+    this.useParkingAisle(() => this.animate(Math.max(710, path.getLength() * 91), time => {
       const progress = travelProgress(time)
       object.position.copy(path.getPoint(progress))
       const tangent = path.getTangent(progress)
       object.rotation.y = Math.atan2(tangent.x, tangent.z)
-    }).then(() => object.removeFromParent())
+    })).finally(() => object.removeFromParent())
   }
 
-  bump(bus) {
+  async bump(bus) {
     const object = this.busMeshes.get(bus.id)
-    if (this.reduceMotion || !object) return Promise.resolve()
+    if (this.reduceMotion || !object || this.bumping.has(bus.id)) return
+    this.bumping.add(bus.id)
     const origin = object.position.clone()
     const step = DIRECTIONS[bus.direction]
-    return this.animate(240, progress => {
-      const offset = Math.sin(progress * 3 * Math.PI) * (1 - progress) * .18
-      object.position.set(origin.x + step.x * offset, origin.y, origin.z + step.y * offset)
-    })
+    try {
+      await this.animate(240, progress => {
+        if (this.driving.has(bus.id)) return
+        const offset = Math.sin(progress * 3 * Math.PI) * (1 - progress) * .18
+        object.position.set(origin.x + step.x * offset, origin.y, origin.z + step.y * offset)
+      })
+    } finally {
+      this.bumping.delete(bus.id)
+    }
   }
 
   animate(duration, draw) {
@@ -783,9 +818,14 @@ export class World {
       let previous = performance.now()
       let elapsed = 0
       const step = time => {
-        if (this.disposed) return resolve()
-        elapsed += Math.max(0, Math.min(1000, time - previous)) * this.clockRate()
+        if (this.disposed || this.contextLost) return resolve()
+        const delta = Math.max(0, Math.min(1000, time - previous)) * this.clockRate()
         previous = time
+        if (!delta) {
+          requestAnimationFrame(step)
+          return
+        }
+        elapsed += delta
         const progress = Math.min(1, elapsed / duration)
         draw(progress)
         this.render()

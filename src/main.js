@@ -46,7 +46,6 @@ const sound = new Sound(() => profile().settings)
 let page = 'home'
 let world
 let round
-let busy = false
 let hintId = null
 let blockedIds = []
 let feedback = ''
@@ -332,10 +331,11 @@ function updateGame(vehiclesChanged = true) {
       const color = COLORS[item?.color]
       const available = bus ? bus.left + (bus.left === 1 ? ' Fahrgast fehlt' : ' Fahrgäste fehlen') : ''
       html = '<span class="slot-label' + (bus ? ' occupied' : '') + '" data-slot="' + index + '" aria-label="' +
-        (bus ? color.name + ' · ' + available : 'Freier Stellplatz') +
+        (bus ? color.name + ' · ' + (bus.arriving ? 'Fahrzeug unterwegs' : available) : 'Freier Stellplatz') +
         '" title="' + (bus ? available : 'Frei') +
         '" style="' + (color ? '--slot:' + color.light + ';--slot-bright:' + color.hex + ';--slot-ink:' + color.dark : '') + '">' +
-        (bus && !bus.arriving ? '<span class="bay-seat-count" aria-hidden="true">' + bus.left + '</span>' : '') + '</span>'
+        (bus ? '<span class="' + (bus.arriving ? 'bay-on-way' : 'bay-seat-count') + '" aria-hidden="true">' +
+          (bus.arriving ? '…' : bus.left) + '</span>' : '') + '</span>'
     }
     if (old) old.outerHTML = html
     else bays.insertAdjacentHTML('beforeend', html)
@@ -343,9 +343,7 @@ function updateGame(vehiclesChanged = true) {
   })
   positionBoard(world, vehiclesChanged)
   document.querySelector('#field-note').textContent = gameText()
-  document.querySelector('[data-action="undo"]').disabled = busy || !round.history.length
-  document.querySelector('[data-action="pause"]').disabled = busy
-  document.querySelector('[data-action="game-levels"]').disabled = busy
+  document.querySelector('[data-action="undo"]').disabled = pendingArrivals(state) || !round.history.length
 }
 
 const toPercent = number => number + '%'
@@ -397,7 +395,6 @@ function begin(id, resume = false) {
   const state = loadTraffic(level, run?.traffic, places) ?? createTraffic(level, places)
   const history = (run?.undo ?? []).map(item => loadTraffic(level, item, places)).filter(Boolean)
   round = { level, state, history, helps: run?.helps ?? 0, wave: 0 }
-  busy = false
   feedback = ''
   hintId = null
   blockedIds = []
@@ -436,7 +433,10 @@ function stepGame(time) {
   if (elapsed < 32) return
   lastTick = time
   if (profile().settings.reduced || round.fallback || world?.contextLost) {
-    if (!busy && (state.boarding.length || state.entering.length)) resolveTraffic()
+    if (!pendingArrivals(state) && (round.settleAfterSettings || state.boarding.length || state.entering.length)) {
+      round.settleAfterSettings = false
+      resolveTraffic()
+    }
     return
   }
   // Keep walking speed independent of rendering and check turns between slower frames.
@@ -488,7 +488,7 @@ function handleTraffic(events) {
     if (!profile().settings.reduced) document.querySelector('.game-status').animate?.(
       [{ outlineColor: 'var(--theme-rim)', outlineOffset: '0px' }, { outlineColor: 'transparent', outlineOffset: '4px' }],
       { duration: 240, easing: 'ease-out' })
-  } else if (!round.wave && state.boarding.length && feedback !== 'Fahrgäste gehen zu ihren Fahrzeugen.' && !busy) {
+  } else if (!round.wave && state.boarding.length && feedback !== 'Fahrgäste gehen zu ihren Fahrzeugen.') {
     feedback = 'Fahrgäste gehen zu ihren Fahrzeugen.'
     document.querySelector('#field-note').textContent = feedback
   }
@@ -503,23 +503,24 @@ function handleTraffic(events) {
   } else if (performance.now() - lastSave >= 900) persistRound()
 }
 
+const pendingArrivals = state => state.parked.some(bay => bay?.arriving)
+
 async function sendBus(id) {
-  if (busy || modal || round.state.result !== 'playing') return
-  const current = round
-  const { level, state } = current
+  if (modal || round.state.result !== 'playing') return
+  const { level, state } = round
+  const mounting = renderId
+  const stillCurrent = () => mounting === renderId && round.state === state
   const before = copyTraffic(state)
   const result = dispatch(level, state, id)
   hintId = null
   if (result.reason === 'blocked') {
     sound.play('blocked')
     feedback = 'Da steht noch ein Fahrzeug im Weg.'
-    blockedIds = [id, ...result.blocked]
-    busy = true
+    const highlighted = [id, ...result.blocked]
+    blockedIds = highlighted
     updateGame()
-    try {
-      await world?.bump(level.buses[id])
-    } finally {
-      busy = false
+    await world?.bump(level.buses[id])
+    if (stillCurrent() && blockedIds === highlighted) {
       blockedIds = []
       updateGame()
     }
@@ -531,26 +532,30 @@ async function sendBus(id) {
     return
   }
   if (result.reason) return
-  current.history.push(before)
-  current.wave = 0
-  busy = true
+  const bay = state.parked[result.slot]
+  round.history.push(before)
+  round.wave = 0
   blockedIds = []
   feedback = 'Fahrzeug unterwegs …'
-  persistRound()
   sound.play('drive')
-  updateGame()
   try {
-    await world?.slide(level.buses[id], result.slot)
+    const trip = world?.slide(level.buses[id], result.slot)
+    persistRound()
+    world?.updateState(state)
+    updateGame()
+    await trip
   } finally {
-    if (round === current && page === 'game') {
-      const bay = state.parked[result.slot]
-      if (bay) bay.arriving = false
-      busy = false
-      feedback = 'Wartet auf passende Fahrgäste.'
+    if (stillCurrent() && state.parked[result.slot] === bay) {
+      bay.arriving = false
+      if (feedback === 'Fahrzeug unterwegs …' && !pendingArrivals(state)) {
+        feedback = 'Wartet auf passende Fahrgäste.'
+      }
       world?.updateState(state)
       updateGame()
-      if (profile().settings.reduced || round.fallback || world?.contextLost) resolveTraffic()
-      else {
+      persistRound()
+      if (profile().settings.reduced || round.fallback || world?.contextLost) {
+        if (!pendingArrivals(state)) resolveTraffic()
+      } else if (!modal) {
         const events = tickTraffic(level, state, 0)
         if (events) handleTraffic(events)
       }
@@ -559,8 +564,9 @@ async function sendBus(id) {
 }
 
 function undo() {
-  if (busy || !round.history.length) return
+  if (pendingArrivals(round.state) || !round.history.length) return
   round.state = round.history.pop()
+  for (const bay of round.state.parked) if (bay) bay.arriving = false
   round.wave = 0
   round.chain = 0
   round.lastDeparture = undefined
@@ -577,7 +583,7 @@ function undo() {
 }
 
 function findNext() {
-  if (busy || round.state.result !== 'playing') return
+  if (round.state.result !== 'playing') return
   if (freeBay(round.state) < 0) {
     feedback = 'Warte auf die Fahrgäste an den Stellplätzen.'
     updateGame(false)
@@ -693,7 +699,7 @@ function dialogContent(type) {
       '<li>Aktiviere bei Bedarf <strong>Als Web-App öffnen</strong> und tippe auf <strong>Hinzufügen</strong>.</li></ol>'
   }
   return titleBlock('So geht’s', 'Alle Fahrgäste sollen mitfahren.', 'help', 'gold') +
-    '<ol class="dialog-steps"><li>Tippe auf ein Fahrzeug mit freier Ausfahrt. Der Dachpfeil zeigt seine Richtung. Schwarze Fahrzeuge zeigen ihre Farbe, sobald der Weg frei ist.</li>' +
+    '<ol class="dialog-steps"><li>Tippe auf ein Fahrzeug mit freier Ausfahrt. Solange Stellplätze frei sind, kannst du mehrere nacheinander losschicken. Der Dachpfeil zeigt seine Richtung. Schwarze Fahrzeuge zeigen ihre Farbe, sobald der Weg frei ist.</li>' +
     '<li>Fahrgäste biegen vom unteren Rundlauf zu einem passenden freien Sitz ab.</li>' +
     '<li>Am Stellplatz steht, wie viele Fahrgäste fehlen. Für spätere Fahrten kannst du weitere Plätze mit Münzen freischalten.</li>' +
     '<li>Halte eine freie Stelle auf dem Spielfeld, um vorübergehend doppelt so schnell zu spielen.</li>' +
@@ -709,15 +715,11 @@ function openDialog(type) {
   dialog.setAttribute('aria-labelledby', 'dialog-title')
   if (!dialog.open) dialog.showModal()
   else dialog.querySelector('[autofocus]').focus()
-  sound.paused = page === 'game'
-  sound.sync()
 }
 
 function closeDialog() {
   if (dialog.open) dialog.close()
   modal = undefined
-  sound.paused = false
-  sound.sync()
   if (focusBeforeDialog?.isConnected) focusBeforeDialog.focus({ preventScroll: true })
 }
 
@@ -741,13 +743,20 @@ dialog.addEventListener('cancel', event => {
 app.addEventListener('change', event => {
   const { target } = event
   if (target.dataset.setting) {
-    sound.unlock()
     const settings = profile().settings
     settings[target.dataset.setting] = target.checked
+    sound.unlock()
     save()
     sound.play('click')
     sound.sync()
-    if (target.dataset.setting === 'symbols' || target.dataset.setting === 'reduced') mount(page)
+    if (target.dataset.setting === 'symbols' || target.dataset.setting === 'reduced') {
+      if (page === 'game') {
+        for (const bay of round.state.parked) if (bay) bay.arriving = false
+        round.settleAfterSettings = settings.reduced
+        persistRound()
+      }
+      mount(page)
+    }
   }
   if ('nameIndex' in target.dataset) {
     const index = +target.dataset.nameIndex
@@ -758,6 +767,10 @@ app.addEventListener('change', event => {
     mount(page)
   }
 })
+
+app.addEventListener('pointerup', event => {
+  if (event.isTrusted && event.isPrimary) sound.unlock()
+}, { capture: true })
 
 app.addEventListener('click', event => {
   const button = event.target.closest('[data-action]')
@@ -777,7 +790,6 @@ app.addEventListener('click', event => {
       break
     case 'levels':
     case 'game-levels':
-      if (busy) break
       closeDialog()
       mount('levels')
       break
@@ -785,10 +797,10 @@ app.addEventListener('click', event => {
       begin(+button.dataset.id, true)
       break
     case 'pause':
-      if (!busy) openDialog('pause')
+      openDialog('pause')
       break
     case 'bays':
-      if (!busy) openDialog('bays')
+      openDialog('bays')
       break
     case 'buy-bay':
       unlockBay()
@@ -810,6 +822,8 @@ app.addEventListener('click', event => {
       break
     case 'profile-pick':
       data.active = +button.dataset.id
+      sound.unlock()
+      sound.sync()
       save()
       closeDialog()
       mount(page)
@@ -834,7 +848,7 @@ app.addEventListener('click', event => {
 })
 
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && !modal && page === 'game' && !busy && round.state.result === 'playing') openDialog('pause')
+  if (event.key === 'Escape' && !modal && page === 'game' && round.state.result === 'playing') openDialog('pause')
 })
 
 mount('home')

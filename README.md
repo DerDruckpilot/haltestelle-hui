@@ -12,12 +12,13 @@ Spielstände und Einstellungen bleiben im jeweiligen Browser beziehungsweise in 
 
 ## So geht’s
 
-- Ein Fahrzeug fährt in Richtung seines Dachpfeils, wenn der Weg frei ist. Manche fahren schräg. Verdeckte Fahrzeuge zeigen ihre Farbe erst bei freier Ausfahrt. In den neuen Gebieten fahren auch Express-Shuttles und Gelenkbusse.
+- Ein Fahrzeug fährt in Richtung seines Dachpfeils, wenn der Weg frei ist. Beim Antippen reserviert es seinen Stellplatz. Weitere Fahrzeuge können gleichzeitig losfahren, solange Stellplätze frei sind. Die Anzeige „…“ markiert ankommende Fahrzeuge. Manche fahren schräg. Verdeckte Fahrzeuge zeigen ihre Farbe erst bei freier Ausfahrt.
 - Die ersten Level haben acht Farben, spätere bis zu elf. Schicke zuerst Fahrzeuge für Gruppen, die bereits groß genug sind. Sonst können alle Stellplätze belegt sein, während die passenden Fahrgäste noch in den seitlichen Warteschlangen stehen.
-- Alle Fahrgäste auf dem unteren Abschnitt des Rundlaufs können zu einem Fahrzeug ihrer Farbe abbiegen, sobald ein Sitz frei ist. Beim Einsteigen und Nachrücken von beiden Seiten gehen sie zügiger als auf dem Rundweg.
+- Die Warteschlangen führen von den beiden Bildschirmrändern über den Vorplatz zum Kreisel. Alle Fahrgäste auf dem unteren Abschnitt des Rundlaufs können zu einem Fahrzeug ihrer Farbe abbiegen, sobald ein Sitz frei ist. Beim Einsteigen und Nachrücken gehen sie zügiger als auf dem Rundweg.
 - Im Rundlauf haben 42 Fahrgäste Platz. Belegte Stellplätze zeigen in der Fahrzeugfarbe, wie viele Fahrgäste bis zur Abfahrt fehlen. Schnelle Abfahrten hintereinander ergeben eine Serie.
 - Halte eine freie Stelle auf dem Spielfeld oder die Leertaste bei fokussiertem Spielfeld gedrückt, um Verkehr und Fahrgäste mit doppeltem Tempo zu bewegen. Loslassen stellt normales Tempo wieder her.
 - Beim Einsteigen gibt es einen Lichtimpuls und je nach Einstellung einen Ton. Browser mit Vibration API können außerdem kurz vibrieren.
+- Spielgeräusche und Musik lassen sich pro Profil getrennt schalten. Der erste Tipp aktiviert den Audiokontext. Auf unterstützten iPhones behandelt die App aktiviertes Spielaudio als Medienwiedergabe.
 - Jedes Profil startet mit drei Stellplätzen. Ein erstmals gelöstes Level bringt 40 Münzen. Über **Pause → Stellplätze** oder einen gesperrten Stellplatz kannst du vier weitere Plätze für 80, 140, 220 und 320 Münzen freischalten. Ab Level 26 sind vier Stellplätze vorgesehen, ab Level 36 fünf.
 - Sind alle Stellplätze blockiert, hilft **Zurück**. **Pause → Tipp** markiert einen sinnvollen Zug. Es gibt kein Zeitlimit.
 

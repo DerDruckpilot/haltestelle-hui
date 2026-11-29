@@ -3,7 +3,7 @@ import test from 'node:test'
 import { blockers, getLevel, LEVELS, mysteryHidden, onBoard, VEHICLES } from '../src/game.js'
 import { balance, buyPlace, defaults, nextLevel, placesFor, readData, writeData } from '../src/storage.js'
 import { copyTraffic, createTraffic, dispatch, freeBay, loadTraffic, serializeTraffic, settleTraffic, tickTraffic, trafficHint } from '../src/traffic.js'
-import { BAY_COUNT, BAY_DOOR_Z, BOARDING_SPEED, RING_LANES, RING_SIZE, TERMINAL, boardingPath, canBoard, enteringPath, ringBoundary, ringPosition } from '../src/walkway.js'
+import { BAY_COUNT, BAY_DOOR_Z, BOARDING_SPEED, FEEDER_SPEED, RING_LANES, RING_SIZE, ROUTE_VERSION, TERMINAL, boardingPath, canBoard, enteringPath, feederWalk, pathOf, ringBoundary, ringPosition } from '../src/walkway.js'
 
 test('all 40 levels can be won with the planned spaces while people circulate and refill from both sides', () => {
   assert.equal(LEVELS.length, 40)
@@ -117,6 +117,11 @@ test('the eight course shapes feed walkers into the ring and lead them out towar
     const left = ringBoundary(.75, 1, district)
     assert.ok(right.x - left.x < 4.65)
     shapes.push(JSON.stringify([right, left, ringBoundary(.125, .5, district)]))
+    for (const side of [0, 1]) {
+      const entrance = feederWalk(side, district).points.at(-1)
+      assert.ok(side ? entrance.x > 6 : entrance.x < -6)
+      assert.ok(Math.abs(entrance.z - TERMINAL.z) < .5)
+    }
     for (let lane = 0; lane < RING_LANES; lane++) {
       assert.ok(ringPosition(lane + RING_SIZE / 2, 0, {}, RING_SIZE, district).z < TERMINAL.z)
       for (let side = 0; side < 2; side++) {
@@ -136,7 +141,7 @@ test('the eight course shapes feed walkers into the ring and lead them out towar
   assert.equal(new Set(shapes).size, 8)
 })
 
-test('a fourth vehicle cannot use a locked spot and undo does not mutate its snapshot', () => {
+test('three vehicles reserve different bays before arrival while a fourth has to wait', () => {
   const level = getLevel(1)
   const state = createTraffic(level)
   const blocked = level.buses.find(bus => blockers(level, state, bus).length)
@@ -144,13 +149,37 @@ test('a fourth vehicle cannot use a locked spot and undo does not mutate its sna
   const snapshot = copyTraffic(state)
   const free = level.buses.filter(bus => !blockers(level, state, bus).length)
   assert.ok(free.length >= 4)
-  for (const bus of free.slice(0, 3)) assert.ok(Number.isInteger(dispatch(level, state, bus.id).slot))
+  for (const [slot, bus] of free.slice(0, 3).entries()) assert.equal(dispatch(level, state, bus.id).slot, slot)
+  assert.deepEqual(state.parked.slice(0, 3).map(bay => bay.id), free.slice(0, 3).map(bus => bus.id))
+  assert.ok(state.parked.slice(0, 3).every(bay => bay.arriving))
+  tickTraffic(level, state, .05)
+  assert.equal(state.boarding.length, 0)
+  assert.equal(state.result, 'playing')
   assert.equal(dispatch(level, state, free[3].id).reason, 'full')
   assert.equal(snapshot.parked.filter(Boolean).length, 0)
   state.places = 4
   assert.equal(dispatch(level, state, free[3].id).slot, 3)
   const settled = settleTraffic(level, state)
   assert.ok(settled.boarded > 0)
+})
+
+test('saved passengers on the former feeders keep their merge timing on the new paths', () => {
+  const level = getLevel(1)
+  const state = createTraffic(level)
+  const { slot } = dispatch(level, state, 0)
+  state.parked[slot].arriving = false
+  for (let step = 0; !state.entering.length && step < 300; step++) tickTraffic(level, state, .075)
+  const frozen = serializeTraffic(state)
+  const walk = frozen.entering[0]
+  assert.ok(walk)
+  frozen.routeVersion = 5
+  const former = pathOf([{ x: 5, z: -12 }, ...walk.path.points])
+  frozen.entering[0] = { ...walk, path: former }
+  const migrated = loadTraffic(level, frozen, 3)
+  assert.equal(migrated.routeVersion, ROUTE_VERSION)
+  assert.deepEqual(migrated.entering[0].path.points, walk.path.points)
+  const time = record => record.start + record.path.distance / FEEDER_SPEED
+  assert.ok(Math.abs(time(migrated.entering[0]) - time(frozen.entering[0])) < 1e-8)
 })
 
 test('earned coins and parking unlocks belong to a single profile and persist', () => {

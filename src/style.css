@@ -407,7 +407,7 @@ body[data-page='game'] #screen { min-height: 0; }
 }
 .bus-target.blocked { outline: 2px solid #ffe3c7; outline-offset: 0; }
 .slot-label { pointer-events: none; }
-.bay-seat-count {
+.bay-seat-count, .bay-on-way {
   display: grid;
   place-items: center;
   min-width: clamp(21px, 6.42vw, 38px);
@@ -421,6 +421,11 @@ body[data-page='game'] #screen { min-height: 0; }
   font-size: clamp(.76rem, 3.60vw, 1.33rem);
   font-weight: 1000;
   line-height: 1.08;
+}
+.bay-on-way {
+  color: var(--slot-bright);
+  background: color-mix(in srgb, var(--theme-base) 88%, #000);
+  box-shadow: 0 2px 5px #1b243f64;
 }
 .game-foot {
   position: absolute;

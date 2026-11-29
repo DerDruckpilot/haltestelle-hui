@@ -104,8 +104,7 @@ export class Crowd {
         const distance = reset ? target : Math.max(target, prior - FEEDER_SPEED * elapsed)
         distances.set(id, distance)
         inletPosition(side, id, distance, this.point, this.level.district)
-        // The path continues beyond the top of the screen.
-        if (this.point.z > -14.80) this.add(id, time, distance > target)
+        this.add(id, time, distance > target)
       }
     }
     this.feederDistances = distances

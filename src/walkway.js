@@ -1,7 +1,7 @@
 export const RING_SPEED = 1.02
 export const FEEDER_SPEED = 1.98
 export const BOARDING_SPEED = 2.15
-export const ROUTE_VERSION = 5
+export const ROUTE_VERSION = 6
 export const SCENE_FRAME = { width: 12.24, height: 20.58, top: 11.40, cameraY: 24, cameraZ: 17.4, centerZ: 1.47 }
 export const TERMINAL = { z: -6.54 }
 export const RING_LANES = 3
@@ -120,9 +120,9 @@ function courseFeed(side, district) {
   const sign = side ? 1 : -1
   const join = ringBoundary(mergeEntrySamples[side] / samplesPerLap, .83, district)
   return smoothPath([
-    join, { x: join.x + sign * .53, z: join.z - .15 }, { x: sign * (3.55 + district % 3 * .19), z: -7.36 },
-    { x: sign * 4.53, z: -8.46 - district % 2 * .22 }, { x: sign * 4.91, z: -9.99 },
-    { x: sign * 4.99, z: -12.70 }, { x: sign * 5.26, z: -15.50 },
+    join, { x: join.x + sign * .64, z: join.z - .08 },
+    { x: sign * 3.70, z: TERMINAL.z - .15 }, { x: sign * 5.15, z: TERMINAL.z - .33 },
+    { x: sign * 8.25, z: TERMINAL.z - .33 }, { x: sign * 22, z: TERMINAL.z - .33 },
   ])
 }
 
