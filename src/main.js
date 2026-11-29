@@ -9,7 +9,7 @@ import { districtArt } from './districts.js'
 import { AVATARS, balance, buyPlace, cleared, nextLevel, placesFor, readData, writeData } from './storage.js'
 import { LEVEL_COINS, PLACE_PRICES, START_PLACES, copyTraffic, createTraffic, dispatch, freeBay, loadTraffic, serializeTraffic, settleTraffic, tickTraffic, trafficHint } from './traffic.js'
 import { Sound } from './sound.js'
-import { BAY_COUNT, BAY_Z, LOT_Z, bayX, projectGround, sceneBounds } from './walkway.js'
+import { APRON_EDGE, BAY_COUNT, BAY_Z, LOT_Z, bayX, projectGround, sceneBounds } from './walkway.js'
 import './style.css'
 import './menus.css'
 
@@ -202,7 +202,8 @@ function gameScreen() {
   const district = DISTRICTS[round.level.district]
   return '<main class="play-stage" data-speed="1">' +
     '<section class="field" tabindex="0" aria-label="3D-Busbahnhof. Halten für doppeltes Tempo.">' +
-    '<div id="world" class="world"></div><div class="field-legend"><span>Fahrgastring</span><span>Bahnsteige</span></div>' +
+    '<img class="park-horizon" src="' + themeArtUrl(district) + '" alt="" fetchpriority="high"><div id="world" class="world"></div>' +
+    '<div class="field-legend"><span>Fahrgastring</span><span>Bahnsteige</span></div>' +
     '<div id="board" class="board" aria-label="Fahrzeuge und Stellplätze"><div id="vehicle-targets"></div><div id="bay-targets"></div></div></section>' +
     '<header class="game-head">' + iconControl('game-levels', 'Levelübersicht', 'map') +
     '<div class="game-heading"><p>' + icon(district.icon, 14) + ' Level ' + round.level.id + '</p><h1>' + round.level.name + '</h1>' +
@@ -227,7 +228,12 @@ function fitGameToViewport() {
     const screenHeight = portrait ? Math.max(width, deviceHeight) : Math.min(width, deviceHeight)
     if (screenHeight > 0) height = Math.min(height, screenHeight)
   }
-  document.querySelector('.play-stage')?.style.setProperty('--game-viewport-height', Math.floor(height) + 'px')
+  const stage = document.querySelector('.play-stage')
+  if (!stage) return
+  stage.style.setProperty('--game-viewport-height', Math.floor(height) + 'px')
+  const box = stage.getBoundingClientRect()
+  const horizon = projectGround(0, .012, APRON_EDGE, sceneBounds(box.width, box.height))
+  stage.style.setProperty('--panorama-depth', horizon.y + '%')
   if (!world) positionBoard()
 }
 
@@ -249,7 +255,6 @@ function mount(nextPage) {
   if (district) {
     app.dataset.theme = district.art
     for (const key of ['base', 'control', 'rim', 'road', 'color', 'ink']) app.style.setProperty('--theme-' + key, district[key])
-    app.style.setProperty('--theme-scene', 'url(' + themeArtUrl(district) + ')')
   } else {
     delete app.dataset.theme
     app.removeAttribute('style')
@@ -265,10 +270,10 @@ function mount(nextPage) {
   updateGame()
   gameFrame = requestAnimationFrame(stepGame)
   const host = document.querySelector('#world')
-  import('./world.js').then(async ({ loadModels, World }) => {
-    const models = await loadModels()
+  import('./world.js').then(async ({ loadFinishes, World }) => {
+    await loadFinishes()
     if (id !== renderId) return
-    world = new World(host, models, {
+    world = new World(host, {
       level: round.level,
       state: round?.state,
       reduceMotion: profile().settings.reduced,

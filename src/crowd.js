@@ -3,6 +3,7 @@ import {
   MeshStandardMaterial, Object3D, PlaneGeometry, CanvasTexture,
 } from 'three'
 import { COLORS } from './game.js'
+import { finish } from './finishes.js'
 import { passengerForm } from './miniatures.js'
 import { BOARDING_SPEED, CROWD_LIMIT, FEEDER_GAP, FEEDER_SPEED, FEEDER_START, INLET_VISIBLE, inletPosition, ringPosition, walkAt } from './walkway.js'
 
@@ -63,14 +64,16 @@ function personShadow() {
 export class Crowd {
   constructor(scene, level) {
     this.level = level
-    const cloth = () => new MeshStandardMaterial({ color: '#ffffff', roughness: .63 })
+    const fabric = finish('kleidung')
+    const cloth = () => new MeshStandardMaterial({ map: fabric, roughness: .84 })
     const solid = color => new MeshStandardMaterial({ color, roughness: .68 })
     this.parts = {
       shirt: new CrowdPart(scene, forms.shirt, cloth(), true),
       pants: new CrowdPart(scene, forms.pants, cloth(), true),
-      skin: new CrowdPart(scene, forms.skin, cloth(), true),
+      skin: new CrowdPart(scene, forms.skin, solid('#ffffff'), true),
       hair: new CrowdPart(scene, forms.hair, solid('#49342b')),
       cap: new CrowdPart(scene, forms.cap, cloth(), true),
+      detail: new CrowdPart(scene, forms.detail, solid('#ded9c8')),
       shoe: new CrowdPart(scene, forms.shoe, solid('#232a3b')),
       shadow: new CrowdPart(scene, shadowShape, personShadow()),
     }
@@ -133,6 +136,7 @@ export class Crowd {
     this.parts.pants.add(this.object.matrix, fabrics[color])
     this.parts.hair.add(this.object.matrix)
     this.parts.cap.add(this.object.matrix, ink[color])
+    this.parts.detail.add(this.object.matrix)
     this.parts.shoe.add(this.object.matrix)
   }
 

@@ -10,7 +10,7 @@ export const DISTRICTS = [
 ].map(([name, icon, art, color, ink, base, control, rim, road, particle, grade]) =>
   ({ name, icon, art, color, ink, base, control, rim, road, particle, grade, turf: control }))
 
-export const districtArt = district => 'art/' + (district.art === 'blumenpark' ? 'blumenpark-pavillon' : 'districts/' + district.art) + '.webp'
+export const districtArt = district => 'art/panoramen/' + district.art + '.webp'
 export const districtCenter = district => 'art/kreisel/' + district.art + '.webp'
 
 // The pavement, walking lane, island, and inlay share each district's scene palette.

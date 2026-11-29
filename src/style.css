@@ -340,11 +340,8 @@ body[data-page='game'] #screen { min-height: 0; }
   z-index: 2;
   inset: 0 0 auto;
   height: var(--game-safe-top);
-  background: linear-gradient(#071925a6, transparent);
+  background: linear-gradient(#07192578, transparent);
   pointer-events: none;
-}
-.field .world {
-  background: radial-gradient(ellipse at 52% 18%, var(--theme-control), transparent 66%), var(--theme-road);
 }
 .field .world > canvas { position: relative; z-index: 1; }
 .park-horizon {
@@ -352,10 +349,9 @@ body[data-page='game'] #screen { min-height: 0; }
   z-index: 0;
   inset: 0 0 auto;
   width: 100%;
-  height: clamp(196px, 36%, 363px);
+  height: calc(var(--panorama-depth, 43%) + 2px);
   object-fit: cover;
-  object-position: center 45%;
-  mask-image: linear-gradient(#000 45%, #000c 65%, transparent);
+  object-position: center 57%;
   pointer-events: none;
 }
 .field-legend {

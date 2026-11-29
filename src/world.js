@@ -1,19 +1,18 @@
 import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { COLORS, COLOR_GLYPHS, DIRECTIONS, DISTRICTS, MYSTERY_COLOR, MYSTERY_INK, mysteryHidden, onBoard, VEHICLES } from './game.js'
-import { COURSE_PALETTES, districtArt, districtCenter } from './districts.js'
+import { COURSE_PALETTES, districtCenter } from './districts.js'
+import { finish, reflection } from './finishes.js'
+export { loadFinishes } from './finishes.js'
 import { toyVehicle } from './miniatures.js'
 import { Crowd } from './crowd.js'
 import { PlazaEffects } from './plaza-effects.js'
-import { BAY_ANGLE, BAY_COUNT, BAY_Z, LOT_REAR, LOT_Z, SCENE_FRAME, TERMINAL, bayX, feederWalk, ringBoundary, sceneBounds, walkAt } from './walkway.js'
+import { APRON_EDGE, BAY_ANGLE, BAY_COUNT, BAY_Z, LOT_REAR, LOT_Z, SCENE_FRAME, TERMINAL, bayX, feederWalk, ringBoundary, sceneBounds, walkAt } from './walkway.js'
 
-const loader = new GLTFLoader()
 const root = import.meta.env.BASE_URL
 const materials = new Map()
 const shapes = new Map()
-let modelsPromise
 
 const paint = color => {
   if (!materials.has(color)) materials.set(color, new T.MeshStandardMaterial({ color, roughness: .66 }))
@@ -85,43 +84,6 @@ function packMeshes(grouped) {
   })
 }
 
-function makeVehicle(scene, kind) {
-  const bounds = new T.Box3().setFromObject(scene)
-  const grouped = new Map()
-  const center = bounds.getCenter(new T.Vector3())
-  scene.updateMatrixWorld(true)
-  scene.traverse(object => {
-    if (!object.isMesh) return
-    const name = object.material.name.toLowerCase()
-    if (name.includes('seats')) return
-    const key = name.includes('paint') || name.includes('terracotta') || name.includes('kit blue') ? 'body'
-      : name.includes('accent') ? 'accent'
-      : /glass|glazing/.test(name) ? 'glass'
-      : /tyre|kit black|trim|kit dark/.test(name) ? 'dark'
-      : /rim|metal/.test(name) ? 'metal'
-      : /kit red/.test(name) ? 'rear' : 'lamps'
-    const buffer = transformedBuffer(object).translate(-center.x, -bounds.min.y, -center.z)
-    if (!grouped.has(key)) grouped.set(key, [])
-    grouped.get(key).push(buffer)
-  })
-  return { meshes: packMeshes(grouped), size: bounds.getSize(new T.Vector3()), heading: kind === 'car' ? -Math.PI / 2 : Math.PI / 2 }
-}
-
-export function loadModels() {
-  const names = ['city-bus', 'city-car', 'minibus', 'passenger-a', 'passenger-b']
-  modelsPromise ??= Promise.all(names.map(name => loader.loadAsync(root + 'models/' + name + '.glb')))
-    .then(([bus, car, van, ...passengers]) => ({
-      vehicles: { bus: makeVehicle(bus.scene, 'bus'), car: makeVehicle(car.scene, 'car'), van: makeVehicle(van.scene, 'van') },
-      passengers: passengers.map(item => item.scene),
-          }))
-    .catch(error => {
-      modelsPromise = undefined
-      throw error
-    })
-  return modelsPromise
-}
-
-const busInks = { dark: '#24293f', glass: '#1e4260', lamps: '#fff4ba', rear: '#e43f60', metal: '#aaaec4' }
 function arrowShape() {
   const shape = new T.Shape()
   shape.moveTo(-.10, -.38)
@@ -137,50 +99,28 @@ function arrowShape() {
   return shapeGeometry
 }
 
-function vehicle(models, color, length, width, direction = 0, hasArrow = true, showSymbols = true, type = 'bus', height = width * .92, glossy = true) {
+function vehicle(color, length, width, showSymbols, type, height) {
   const shell = new T.Group()
   const palette = COLORS[color] ?? MYSTERY_INK
-  if (glossy) {
-    shell.add(toyVehicle(type, color, width / VEHICLES[type].width))
-  } else {
-    const body = new T.Group()
-    const model = models.vehicles[type]
-    body.rotation.y = model.heading
-    body.scale.set(length / model.size.x, height / model.size.y, width / model.size.z)
-    for (const [key, shape] of model.meshes) {
-      const ink = key === 'body' ? palette.hex : key === 'accent' ? palette.dark : busInks[key]
-      add(body, shape, ink)
-    }
-    shell.add(body)
-  }
-  shadow(shell, .14, .165, width * .94, length * .70)
+  shell.add(toyVehicle(type, color, width / VEHICLES[type].width))
+  shadow(shell, .11, .16, width * .96, length * .72)
   const y = height + .018
-  if (hasArrow) {
-    const roofZ = type === 'van' ? length * .095 : -.03
-    const shadowArrow = add(shell, geometry('roof-arrow', arrowShape), paint(palette.dark), 0, y + .015, roofZ + .023)
-    shadowArrow.scale.setScalar(width * .99)
-    const arrow = add(shell, geometry('roof-arrow', arrowShape), roofWhite, 0, y + .018, roofZ)
-    arrow.scale.setScalar(width * .95)
-    if (showSymbols || color === MYSTERY_COLOR) {
-      const badge = new T.Mesh(geometry('color-badge', () => {
-        const plane = new T.PlaneGeometry(1, 1)
-        plane.rotateX(-Math.PI / 2)
-        return plane
-      }), symbolMaterial(color))
-      ball(shell, width * .15, palette.hex, 0, y - .035, roofZ + width * .62, .52)
-      badge.position.set(0, y + .061, roofZ + width * .62)
-      badge.scale.setScalar(width * .295)
-      shell.add(badge)
-    }
-  } else if (glossy) {
-    for (const offset of [-.16, .17]) {
-      box(shell, width * .55, .051, length * .178, palette.hex, 0, y -.006, length * offset, .075)
-    }
-  } else if (type === 'bus') {
-    box(shell, width * .52, .053, length * .29, palette.light, 0, y, length * .14)
-    for (let j = 0; j < 3; j++) box(shell, width * .37, .012, .027, palette.dark, 0, y + .03, length * .14 + (j - 1) * .09)
+  const roofZ = type === 'van' ? length * .095 : -.03
+  const shadowArrow = add(shell, geometry('roof-arrow', arrowShape), paint(palette.dark), 0, y + .015, roofZ + .023)
+  shadowArrow.scale.setScalar(width * .99)
+  const arrow = add(shell, geometry('roof-arrow', arrowShape), roofWhite, 0, y + .018, roofZ)
+  arrow.scale.setScalar(width * .95)
+  if (showSymbols || color === MYSTERY_COLOR) {
+    const badge = new T.Mesh(geometry('color-badge', () => {
+      const plane = new T.PlaneGeometry(1, 1)
+      plane.rotateX(-Math.PI / 2)
+      return plane
+    }), symbolMaterial(color))
+    ball(shell, width * .15, palette.hex, 0, y - .035, roofZ + width * .62, .52)
+    badge.position.set(0, y + .061, roofZ + width * .62)
+    badge.scale.setScalar(width * .295)
+    shell.add(badge)
   }
-  shell.rotation.y = DIRECTIONS[direction].rotation
   return shell
 }
 
@@ -203,246 +143,55 @@ function symbolMaterial(color) {
   return symbols.get(color)
 }
 
-function person(models, index, color, height) {
-  const wrapper = new T.Group()
-  const model = models.passengers[index % models.passengers.length].clone(true)
-  model.traverse(object => {
-    if (!object.isMesh) return
-    if (/torso|arm/i.test(object.name) || /torso|arm/i.test(object.parent?.name || '')) object.material = paint(COLORS[color].hex)
-  })
-  model.scale.setScalar(height / 2.55)
-  wrapper.add(model)
-  shadow(wrapper, .04, .04, height * .28, height * .21)
-  wrapper.rotation.y = index % 2 === 0 ? .3 : -.2
-  return wrapper
-}
-
-function tree(parent, x, z, size, tint = '#51b78e', y = 0) {
-  shadow(parent, x + .14, z + .12, size * .62, size * .45, y + .014)
-  cylinder(parent, size * .10, size * .75, '#ac785a', x, y + size * .35, z)
-  ball(parent, size * .52, tint, x, y + size * 1.00, z, 1.23)
-  ball(parent, size * .33, '#9ade9d', x - size * .18, y + size * 1.02, z + size * .18, 1.06)
-}
-
-function flowers(parent, x, z, count = 3, y = 0) {
-  const inks = ['#ff9cb9', '#ffe188', '#e8c7ff']
-  for (let i = 0; i < count; i++) {
-    const dx = x + Math.sin(i * 2.5) * .29
-    const dz = z + Math.cos(i * 2.5) * .23
-    const h = .17 + i % 3 * .08
-    cylinder(parent, .021, h, '#5eac79', dx, y + h / 2, dz)
-    ball(parent, .084, inks[i % 3], dx, y + h, dz, .64)
-    ball(parent, .028, '#fff0ad', dx, y + h + .048, dz, .65)
-  }
-}
-
-function lamppost(parent, x, z, y = 0, reverse = false) {
-  cylinder(parent, .12, .09, '#646584', x, y + .04, z)
-  cylinder(parent, .038, .95, '#646584', x, y + .48, z)
-  const arm = reverse ? -.14 : .14
-  box(parent, .34, .07, .11, '#646584', x + arm, y + .94, z)
-  box(parent, .15, .054, .15, '#ffe5a1', x + arm * 2, y + .91, z)
-}
-
-function bench(parent, x, z, y = 0) {
-  for (const side of [-1, 1]) box(parent, .10, .29, .28, '#595b76', x + side * .35, y + .14, z)
-  box(parent, .92, .085, .34, '#e5a97e', x, y + .29, z)
-  box(parent, .92, .25, .085, '#f1ba86', x, y + .44, z - .16)
-}
-
-function stationMarker(parent, x, z, height = 1.1, y = 0) {
-  cylinder(parent, .11, .08, '#767191', x, y + .04, z)
-  cylinder(parent, .044, height, '#605d7e', x, y + height / 2, z)
-  const canvas = document.createElement('canvas')
-  canvas.width = canvas.height = 96
-  const draw = canvas.getContext('2d')
-  draw.fillStyle = '#ffe987'
-  draw.fillRect(0, 0, 96, 96)
-  draw.strokeStyle = '#339583'
-  draw.lineWidth = 8
-  draw.strokeRect(7, 7, 82, 82)
-  draw.fillStyle = '#267060'
-  draw.textAlign = 'center'
-  draw.textBaseline = 'middle'
-  draw.font = 'bold 64px sans-serif'
-  draw.fillText('H', 48, 53)
-  const texture = new T.CanvasTexture(canvas)
-  texture.colorSpace = T.SRGBColorSpace
-  const material = new T.MeshBasicMaterial({ map: texture, side: T.DoubleSide })
-  const plate = add(parent, geometry('station-marker', () => new T.PlaneGeometry(.35, .35)), material, x, y + height, z)
-  plate.userData.disposeMaterial = true
-}
-
-function shelter(parent, x, z, size = 1, y = 0) {
-  const stand = new T.Group()
-  stand.position.set(x, y, z)
-  stand.scale.setScalar(size)
-  parent.add(stand)
-  box(stand, 2.15, .14, 1.03, '#f4e9dc', 0, .07, 0)
-  box(stand, 2.02, .93, .09, '#a1d8dd', 0, .55, -.40)
-  const edge = '#4c5075'
-  for (const i of [-1, 1]) {
-    for (const side of [-1, 1]) cylinder(stand, .048, .96, edge, i * .95, .57, side * .40)
-    box(stand, .055, .76, .73, '#a6d8df', i * .96, .55, -.04)
-  }
-  bench(stand, 0, -.14, .13)
-  box(stand, 2.28, .17, 1.20, '#f36c8c', 0, 1.12, 0)
-  for (let i = -2; i <= 2; i++) box(stand, .18, .17, 1.22, '#ffc3c9', i * .42, 1.13, .005, .065)
-}
-
 function cone(parent, x, z, y = 0) {
   box(parent, .22, .045, .22, '#f38f69', x, y + .018, z, .02)
   cylinder(parent, .084, .25, '#f47a48', x, y + .14, z, .027)
   cylinder(parent, .064, .050, '#fff1d3', x, y + .137, z, .051)
 }
 
-function heroScenery(scene, models) {
-  box(scene, 10.3, .28, 8.5, '#af9ed2', 0, -.78, 0, .38)
-  box(scene, 10.5, .58, 8.7, '#9ccea6', 0, -.42, 0, .43)
-  box(scene, 10.55, .28, 8.75, '#a5dea9', 0, -.12, 0, .35)
-  box(scene, 9.37, .10, 7.23, '#fff0d9', 0, .022, .08, .35)
-  box(scene, 8.94, .09, 6.78, '#8385a5', 0, .061, .08, .28)
-  box(scene, 4.20, .105, 2.45, '#f7dfbb', .25, .099, -.27, .29)
-  box(scene, 3.92, .11, 2.16, '#9cdaa8', .25, .151, -.27, .24)
-
-  for (let i = -4; i <= 4; i++) {
-    box(scene, .30, .012, .044, '#f3dca9', i * .72, .112, 1.88, .007)
-    box(scene, .29, .012, .043, '#ede4d5', i * .74, .112, -2.27, .006)
-  }
-  for (let i = 0; i < 5; i++) box(scene, .135, .012, .67, '#f7ebd9', 3.00 + i * .19, .113, .87, .008)
-  for (let i = 0; i < 6; i++) box(scene, .61, .012, .122, '#f7ebd9', -3.00, .113, -1.62 + .19 * i, .008)
-
-  shelter(scene, .25, -.52, 1.19, .20)
-  stationMarker(scene, 1.72, -.08, 1.49, .19)
-  tree(scene, -1.34, -.65, .71, '#68bd88', .20)
-  flowers(scene, 1.56, -.92, 4, .20)
-  flowers(scene, -.90, .53, 5, .20)
-  flowers(scene, 3.8, -3.68, 4)
-  flowers(scene, 3.91, 3.87, 4)
-  flowers(scene, -4.72, 2.36, 3)
-  tree(scene, -4.55, -3.31, .87)
-  tree(scene, 4.55, -3.13, .78, '#64c68c')
-  tree(scene, 4.72, 2.88, .71)
-  tree(scene, -4.60, 3.24, .85, '#79c487')
-  tree(scene, -3.72, 3.78, .61, '#60bf8f')
-  lamppost(scene, 2.93, 3.59, .03, true)
-  lamppost(scene, -3.63, -3.59)
-  lamppost(scene, 4.59, -.46, 0, true)
-  bench(scene, 2.25, 3.96)
-  cone(scene, -3.94, -.50, .10)
-  cone(scene, -3.94, -.10, .10)
-
-  const buses = [
-    [1, 2.81, 1.20, 3, -1.05, 2.23],
-    [0, 2.04, 1.06, 2, 3.38, -.58, 'car'],
-    [2, 2.45, 1.14, 1, -.51, -2.74],
-    [4, 1.92, .94, 0, -3.26, -.10, 'van'],
-  ]
-  for (const [color, length, width, direction, x, z, type = 'bus'] of buses) {
-    const bus = vehicle(models, color, length, width, direction, false, false, type, width * (type === 'car' ? .60 : 1.0), false)
-    bus.position.set(x, .11, z)
-    scene.add(bus)
-  }
-
-  const people = [[0,1.2,.68], [1,.72,.61], [2,.27,.58], [4,-.13,.63], [3,2.42,1.39], [0,2.77,1.67], [1,-2.34,-1.91]]
-  people.forEach(([color, x, z], i) => {
-    const rider = person(models, i, color, .67)
-    rider.position.set(x, i < 4 ? .20 : .11, z)
-    scene.add(rider)
-  })
-}
-
-function sceneFor(level) {
+function sceneFor(district) {
   const scene = new T.Scene()
-  scene.add(new T.HemisphereLight('#fff9ed', '#a5a6bc', level ? 2.12 : 2.0))
-  const sunshine = new T.DirectionalLight('#fff1df', level ? 1.85 : 2.21)
-  sunshine.position.set(-6, 11, -4)
+  scene.environment = reflection()
+  scene.environmentIntensity = .63
+  const sky = ['#fff4d9', '#fff1db', '#eef6ff', '#d2d5ff', '#d5edff', '#ffe8bf', '#ffe1bc', '#d9faff']
+  scene.add(new T.HemisphereLight(sky[district], '#8b9aac', 1.34))
+  const sunshine = new T.DirectionalLight(sky[district], 2.17)
+  sunshine.position.set(-6, 10, -3)
   scene.add(sunshine)
-  if (level) {
-    const bounce = new T.DirectionalLight('#e5f0ff', .54)
-    bounce.position.set(5, 8, 8)
-    scene.add(bounce)
-  }
+  const bounce = new T.DirectionalLight('#d4eaff', .69)
+  bounce.position.set(6, 4, 8)
+  scene.add(bounce)
   return scene
 }
 
-function districtDetails(scene, district, x, z) {
-  if (district === 1) {
-    cylinder(scene, .045, 1.15, '#ac6f61', x, .60, z)
-    cylinder(scene, .54, .18, '#ff9a79', x, 1.16, z, .26)
-    cylinder(scene, .37, .15, '#ffdb9e', x, 1.30, z, .08)
-    box(scene, .55, .08, .43, '#f1bcab', x, .07, z)
-    return
-  }
-  if (district === 2) {
-    for (const [offset, height, color] of [[-.32, 1.27, '#bba9f6'], [0, 1.58, '#f9b6cf'], [.32, 1.35, '#82d5dd']]) {
-      cylinder(scene, .015, height, '#7470a2', x + offset, height / 2, z)
-      ball(scene, .23, color, x + offset, height, z, 1.27)
-    }
-    return
-  }
-  const shape = new T.Shape()
-  for (let point = 0; point < 10; point++) {
-    const angle = Math.PI / 2 + point * Math.PI / 5
-    const radius = point % 2 ? .25 : .52
-    const x = Math.cos(angle) * radius
-    const y = Math.sin(angle) * radius
-    if (point === 0) shape.moveTo(x, y)
-    else shape.lineTo(x, y)
-  }
-  shape.closePath()
-  const star = geometry('station-star', () => new T.ExtrudeGeometry(shape, {
-    depth: .14, bevelEnabled: true, bevelThickness: .026, bevelSize: .035, bevelSegments: 2,
-  }))
-  cylinder(scene, .18, .54, '#7f73b1', x, .33, z)
-  add(scene, star, '#ffd47c', x, .97, z)
-}
-
-function surface(name, color, repeatX, repeatZ, tiles = false) {
-  const key = 'surface:' + name
+function texturedSurface(kind, color) {
+  const key = kind + ':' + color
   if (materials.has(key)) return materials.get(key)
-  const image = document.createElement('canvas')
-  image.width = image.height = 128
-  const ctx = image.getContext('2d')
-  ctx.fillStyle = color
-  ctx.fillRect(0, 0, 128, 128)
-  let seed = 8401
-  const noise = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296)
-  if (tiles) {
-    for (let row = 0; row < 4; row++) {
-      for (let column = -1; column < 4; column++) {
-        const x = column * 42 + (row % 2) * 21
-        const y = row * 32
-        ctx.fillStyle = noise() > .43 ? '#ffffff36' : '#77615918'
-        ctx.fillRect(x + 2, y + 2, 39, 29)
-        ctx.fillStyle = '#ffffff51'
-        ctx.fillRect(x + 2, y + 2, 38, 1)
-        ctx.fillStyle = '#465f601c'
-        ctx.fillRect(x, y + 31, 42, 1)
-      }
-    }
-  }
-  for (let i = 0; i < 3900; i++) {
-    const x = noise() * 128
-    const y = noise() * 128
-    ctx.fillStyle = noise() > .57 ? '#f8f1da26' : '#19364418'
-    ctx.fillRect(x, y, .65, .95)
-  }
-  const texture = new T.CanvasTexture(image)
-  texture.colorSpace = T.SRGBColorSpace
-  texture.wrapS = texture.wrapT = T.RepeatWrapping
-  texture.repeat.set(repeatX, repeatZ)
-  texture.anisotropy = 4
-  const material = new T.MeshStandardMaterial({ map: texture, roughness: .95 })
+  const map = finish(kind)
+  const material = new T.MeshStandardMaterial({
+    color, map, bumpMap: kind === 'paving' ? map : null, bumpScale: .034,
+    roughness: kind === 'asphalt' ? .94 : .78, envMapIntensity: .26,
+  })
   materials.set(key, material)
   return material
+}
+
+function tileGround(shape, scale = .54, xShift = 0, zShift = 0) {
+  const position = shape.getAttribute('position')
+  const uv = new Float32Array(position.count * 2)
+  for (let i = 0; i < position.count; i++) {
+    uv[i * 2] = (position.getX(i) + xShift) * scale
+    uv[i * 2 + 1] = (position.getZ(i) + zShift) * scale
+  }
+  shape.setAttribute('uv', new T.BufferAttribute(uv, 2))
+  return shape
 }
 
 function floor(parent, width, depth, z, y, material) {
   const mesh = add(parent, geometry('floor:' + width + '/' + depth, () => {
     const plane = new T.PlaneGeometry(width, depth)
     plane.rotateX(-Math.PI / 2)
-    return plane
+    return tileGround(plane, .54, 0, z)
   }), material, 0, y, z)
   return mesh
 }
@@ -464,10 +213,9 @@ function ring(parent, district, inner, outer, ink, height) {
     }
     const mesh = new T.BufferGeometry()
     mesh.setAttribute('position', new T.Float32BufferAttribute(vertices, 3))
-    mesh.setAttribute('uv', new T.Float32BufferAttribute(vertices.flatMap((v, i) => i % 3 === 0 ? [v / 12 + .5, vertices[i + 2] / 12 + .5] : []), 2))
     mesh.setIndex(indices)
     mesh.computeVertexNormals()
-    return mesh
+    return tileGround(mesh)
   })
   add(parent, shape, ink, 0, height, 0)
 }
@@ -490,10 +238,9 @@ function path(parent, district, side, width, ink, height) {
     }
     const mesh = new T.BufferGeometry()
     mesh.setAttribute('position', new T.Float32BufferAttribute(vertices, 3))
-    mesh.setAttribute('uv', new T.Float32BufferAttribute(vertices.flatMap((v, i) => i % 3 === 0 ? [v / 12 + .5, vertices[i + 2] / 12 + .5] : []), 2))
     mesh.setIndex(indices)
     mesh.computeVertexNormals()
-    return mesh
+    return tileGround(mesh)
   })
   add(parent, shape, ink, 0, height, 0)
 }
@@ -507,7 +254,7 @@ function islandSurface(parent, district, color) {
       else outline.moveTo(x, -z)
     }
     outline.closePath()
-    return new T.ShapeGeometry(outline).rotateX(-Math.PI / 2)
+    return tileGround(new T.ShapeGeometry(outline).rotateX(-Math.PI / 2))
   })
   add(parent, shape, color, 0, .092)
 }
@@ -535,45 +282,14 @@ function groundShape(width, depth, radius, z) {
   shape.lineTo(x, y + radius)
   shape.quadraticCurveTo(x, y, x + radius, y)
   const mesh = new T.ShapeGeometry(shape, 14)
-  const position = mesh.getAttribute('position')
-  const uv = mesh.getAttribute('uv')
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, position.getX(i) / width + .5, position.getY(i) / depth + .5)
   mesh.rotateX(-Math.PI / 2)
   mesh.translate(0, 0, z)
-  return mesh
+  return tileGround(mesh)
 }
 
 function slab(group, width, depth, radius, z, y, material) {
   const key = ['slab', width, depth, radius, z].join(':')
   return add(group, geometry(key, () => groundShape(width, depth, radius, z)), material, 0, y)
-}
-
-function roadMaterial(name, colors, repeatX, repeatZ) {
-  if (materials.has(name)) return materials.get(name)
-  const canvas = document.createElement('canvas')
-  const resolution = 512
-  canvas.width = canvas.height = resolution
-  const ctx = canvas.getContext('2d')
-  const blend = ctx.createLinearGradient(0, 0, resolution, resolution)
-  blend.addColorStop(0, colors[0])
-  blend.addColorStop(1, colors[1])
-  ctx.fillStyle = blend
-  ctx.fillRect(0, 0, resolution, resolution)
-  let seed = 2126
-  const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296)
-  for (let i = 0; i < 15500; i++) {
-    const x = random() * resolution
-    const y = random() * resolution
-    ctx.fillStyle = random() > .46 ? '#d9dae116' : '#3234441b'
-    ctx.fillRect(x, y, .45 + random() * .8, .5 + random() * .75)
-  }
-  const texture = new T.CanvasTexture(canvas)
-  texture.colorSpace = T.SRGBColorSpace
-  texture.wrapS = texture.wrapT = T.RepeatWrapping
-  texture.repeat.set(repeatX, repeatZ)
-  const material = new T.MeshBasicMaterial({ map: texture, toneMapped: false })
-  materials.set(name, material)
-  return material
 }
 
 const lanternGlow = new T.MeshBasicMaterial({ color: '#ffe8a5', toneMapped: false })
@@ -589,132 +305,84 @@ function dockLantern(group, x, z) {
   ball(group, .060, metal, x, 1.60, z)
 }
 
-function flowerPot(group, x, z) {
-  cylinder(group, .38, .21, '#c9b4b8', x, .166, z, .45)
-  cylinder(group, .45, .062, '#ead5cf', x, .286, z)
-  ball(group, .389, '#588534', x, .32, z, .38)
-  const blossoms = ['#f67ea9', '#ed5b98', '#ffbccc', '#fbe1a2']
-  for (let i = 0; i < 17; i++) {
-    const spread = .11 + (i % 4) * .079
-    const dx = Math.sin(i * 2.3999) * spread
-    const dz = Math.cos(i * 2.3999) * spread
-    const top = .50 + Math.cos(i * 2.1) * .083
-    ball(group, .078, '#50812f', x + dx * 1.17, .43, z + dz * 1.17, .61)
-    ball(group, .067 + (i % 3) * .012, blossoms[i % 4], x + dx, top, z + dz, .77)
-    ball(group, .020, '#fff2b3', x + dx, top + .046, z + dz)
-  }
-}
-
-function terraceMaterial(district, ground, road) {
-  const key = 'terrace:' + district
-  if (materials.has(key)) return materials.get(key)
-  const canvas = document.createElement('canvas')
-  canvas.width = 256
-  canvas.height = 384
-  const ctx = canvas.getContext('2d')
-  const wash = ctx.createLinearGradient(0, 0, 0, 384)
-  wash.addColorStop(0, ground + '00')
-  wash.addColorStop(.32, ground + '79')
-  wash.addColorStop(.57, ground)
-  wash.addColorStop(.90, ground)
-  wash.addColorStop(1, road)
-  ctx.fillStyle = wash
-  ctx.fillRect(0, 0, 256, 384)
-  ctx.fillStyle = '#fff2cd26'
-  for (let y = 124; y < 367; y += 12) {
-    ctx.fillRect(0, y, 256, .65)
-    for (let x = (y % 24 ? 0 : 10); x < 256; x += 20) ctx.fillRect(x, y, .56, 12)
-  }
-  const texture = new T.CanvasTexture(canvas)
-  texture.colorSpace = T.SRGBColorSpace
-  const material = new T.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, toneMapped: false })
-  materials.set(key, material)
-  return material
-}
-
-function vergeDetails(group, district, theme, color) {
-  for (const side of [-1, 1]) {
-    const x = side * 3.78
-    if (district === 0 || district === 5) {
-      tree(group, x, -5.55, .69, district === 0 ? '#e788ac' : '#e58d40', .023)
-      flowers(group, x + side * .65, -4.62, 8, .038)
-      bench(group, x, -4.36, .031)
-    } else if (district === 1) {
-      const crown = '#42a67d'
-      cylinder(group, .09, 1.2, '#91644b', x, .64, -5.13)
-      for (let i = 0; i < 5; i++) {
-        const leaf = ball(group, .38, crown, x + Math.cos(i * 1.24) * .31, 1.24, -5.13 + Math.sin(i * 1.24) * .36, .31)
-        leaf.scale.x *= 1.4
-      }
-      box(group, .52, .25, .33, color, x, .15, -4.17, .055)
-    } else if (district === 2) {
-      for (let i = 0; i < 4; i++) ball(group, .42 + .06 * i, theme.color, x + side * i * .32, .38 + i * .04, -5.16 - i * .13, .63)
-      cylinder(group, .28, .12, color, x, .09, -4.27, .23)
-    } else {
-      for (let i = 0; i < 3; i++) {
-        const facet = add(group, geometry('landmark crystal', () => new T.OctahedronGeometry(1)), i === 2 ? theme.control : color,
-          x + side * i * .44, .29 + i * .13, -5.11 + i * .25)
-        facet.scale.set(.32 - i * .045, .43 + i * .12, .28)
-        facet.rotation.z = side * i * .24
-      }
-    }
-    dockLantern(group, side * 2.40, -4.05)
-  }
-}
-
 function makeRoundabout(group, id, theme) {
   const [ground, track, island, trim] = COURSE_PALETTES[id]
-  floor(group, 33, 12.5, -9.40, .007, terraceMaterial(id, ground, theme.road))
-  const lining = new T.MeshBasicMaterial({ color: trim, toneMapped: false })
-  const pavement = roadMaterial(theme.art + '-roundabout', [track, theme.road], 1, 1)
+  const pavement = texturedSurface('asphalt', track)
+  const stone = texturedSurface('paving', trim)
+  const edging = texturedSurface('paving', new T.Color(trim).lerp(new T.Color(ground), .41).getStyle())
+  const darkEdge = new T.Color(track).multiplyScalar(.46).getStyle()
   for (const side of [0, 1]) {
-    path(group, id, side, 1.33, trim, .036)
-    path(group, id, side, 1.13, pavement, .050)
+    path(group, id, side, 1.43, darkEdge, .022)
+    path(group, id, side, 1.39, edging, .035)
+    path(group, id, side, 1.29, stone, .044)
+    path(group, id, side, 1.07, pavement, .050)
   }
-  ring(group, id, -.07, 1.11, trim, .054)
-  ring(group, id, .008, 1, pavement, .072)
-  islandSurface(group, id, island)
-  ring(group, id, -.014, .025, lining, .111)
+  shadow(group, .12, TERMINAL.z + .26, 2.52, 1.78, .023)
+  ring(group, id, -.09, 1.16, darkEdge, .054)
+  ring(group, id, -.06, 1.13, edging, .061)
+  ring(group, id, -.05, 1.09, stone, .070)
+  ring(group, id, .008, 1, pavement, .076)
+  islandSurface(group, id, texturedSurface('paving', island))
+  shadow(group, .09, TERMINAL.z + .05, 1.34, .77, .104)
+  ring(group, id, -.014, .031, stone, .111)
+  ring(group, id, -.035, -.012, edging, .098)
 
-  const tiles = [18, 21, 16, 22, 24, 18, 20, 25][id]
-  for (let i = 0; i < tiles; i++) {
-    // The two breaks are where the feeder paths merge into the loop.
-    const phase = i / tiles
+  const crossingZ = APRON_EDGE - .62
+  slab(group, 2.61, 1.41, .18, crossingZ, .019, darkEdge)
+  slab(group, 2.48, 1.39, .16, crossingZ, .029, edging)
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 5; i++) box(group, .085, .014, .16, stone, side * 1.13, .040, crossingZ + (i - 2) * .23, .005)
+  }
+
+  const divider = texturedSurface('paving', theme.color)
+  for (let i = 0; i < 30; i++) {
+    const phase = i / 30
     if (Math.abs(phase - .264) < .065 || Math.abs(phase - .73) < .065) continue
     const { x, z } = ringBoundary(phase, 1.04, id)
-    if (id === 0 || id === 5) ball(group, .074, i % 2 ? trim : theme.particle, x, .108, z, .56)
-    else if (id === 3 || id === 6) ball(group, .061, lining, x, .115, z, .63)
-    else box(group, .11, .045, .095, trim, x, .101, z, .022)
+    const stud = box(group, .15, .025, .054, divider, x, .081, z, .011)
+    stud.rotation.y = phase * 2 * Math.PI + Math.PI / 2
   }
-  vergeDetails(group, id, theme, trim)
 }
 
 function gameScenery(group, district) {
   const road = new T.Color(district.road)
-  const shade = amount => '#' + road.clone().multiplyScalar(amount).getHexString()
-  const apron = roadMaterial(district.art + '-apron', [shade(1.14), shade(.84)], 1, 1)
-  const dock = roadMaterial(district.art + '-dock', [shade(.75), shade(1.09)], 1, 1)
-  const lot = roadMaterial(district.art + '-lot', [shade(.83), shade(.96)], 1, 1)
-  floor(group, 34, 24.8, 8.87, .012, apron)
-  slab(group, 11.92, 2.73, .76, -2.19, .037, '#9b7d74')
-  slab(group, 11.75, 2.62, .72, -2.19, .041, district.rim)
-  slab(group, 11.35, 2.42, .66, -2.11, .049, dock)
+  const shade = amount => road.clone().multiplyScalar(amount).getStyle()
+  const apron = texturedSurface('asphalt', shade(.85))
+  const dock = texturedSurface('paving', shade(1.02))
+  const lot = texturedSurface('asphalt', shade(.80))
+  const edging = texturedSurface('paving', '#806c66')
+  const trim = texturedSurface('paving', district.rim)
+  floor(group, 34, 25, APRON_EDGE + 12.5, .012, apron)
+
+  const apronTrim = texturedSurface('paving', new T.Color(district.rim).lerp(new T.Color(district.road), .42).getStyle())
+  slab(group, 13.6, .36, .08, APRON_EDGE + .14, .034, edging)
+  slab(group, 13.6, .22, .08, APRON_EDGE + .09, .042, apronTrim)
+  slab(group, 11.98, 2.75, .76, -2.19, .047, edging)
+  slab(group, 11.81, 2.65, .72, -2.19, .060, trim)
+  slab(group, 11.44, 2.36, .64, -2.11, .074, dock)
   const depth = LOT_REAR - LOT_FRONT
   const center = (LOT_REAR + LOT_FRONT) * .5
-  slab(group, 12.10, depth, .68, center, .044, '#78656a')
-  slab(group, 12.02, depth - .08, .62, center, .056, '#e3ab90')
-  slab(group, 11.94, depth - .15, .58, center, .063, district.rim)
-  slab(group, 11.75, depth - .37, .49, center, .070, lot)
+  slab(group, 12.10, depth, .68, center, .044, edging)
+  slab(group, 12.03, depth - .08, .62, center, .056, trim)
+  slab(group, 11.78, depth - .33, .49, center, .070, lot)
+
+  const roadPaint = texturedSurface('paving', new T.Color(district.color).lerp(road, .42).getStyle())
+  for (let i = -6; i <= 6; i++) {
+    const x = i * .85
+    box(group, .44, .009, .035, roadPaint, x, .080, LOT_REAR - .44, .004)
+    box(group, .44, .009, .041, roadPaint, x, .080, LOT_FRONT + .46, .004)
+    if (Math.abs(i) < 5) box(group, .29, .009, .040, roadPaint, x * 1.18, .025, -.75, .004)
+  }
   for (const side of [-1, 1]) {
+    for (let i = 0; i < 9; i++) {
+      box(group, .035, .009, .50, roadPaint, side * 5.62, .080, .4 + i * 1.36, .004)
+    }
     cone(group, side * 5.73, LOT_FRONT + .28, .074)
     cone(group, side * 5.73, LOT_REAR - .26, .074)
-    dockLantern(group, side * 5.60, -1.33)
-    if (district.art === 'blumenpark' || district.art === 'herbstwald') flowerPot(group, side * 6.08, -2.70)
-    else {
-      cylinder(group, .34, .11, district.ink, side * 5.98, .15, -2.73)
-      const ornament = new T.OctahedronGeometry(.32)
-      const gem = add(group, ornament, district.rim, side * 5.98, .47, -2.73)
-      gem.scale.set(.74, 1.25, .74)
+    dockLantern(group, side * 5.65, -1.33)
+    for (const z of [-2.65, -2.21]) {
+      const bollard = cylinder(group, .10, .31, edging, side * 5.55, .23, z, .079)
+      cylinder(group, .085, .063, trim, bollard.position.x, .34, z)
     }
   }
 }
@@ -725,23 +393,54 @@ function bayMaterial(accent, locked) {
   const key = accent + ':' + locked
   if (bayStyles.has(key)) return bayStyles.get(key)
   const canvas = document.createElement('canvas')
-  canvas.width = 128
-  canvas.height = 256
+  canvas.width = 256
+  canvas.height = 512
   const ctx = canvas.getContext('2d')
+  ctx.scale(2, 2)
   ctx.beginPath()
   ctx.roundRect(9, 10, 110, 236, 18)
+  ctx.save()
+  ctx.clip()
   const fill = ctx.createLinearGradient(0, 0, 93, 245)
-  fill.addColorStop(0, locked ? '#343747' : '#384252')
-  fill.addColorStop(1, locked ? '#575c71' : '#566178')
+  fill.addColorStop(0, locked ? '#37353b' : '#303a43')
+  fill.addColorStop(.40, locked ? '#46505c' : '#465769')
+  fill.addColorStop(1, locked ? '#3e404c' : '#374652')
   ctx.fillStyle = fill
-  ctx.fill()
-  ctx.lineWidth = locked ? 2.3 : 3.6
-  ctx.strokeStyle = accent
-  if (locked) ctx.setLineDash([8, 5])
-  else {
-    ctx.shadowBlur = 9
-    ctx.shadowColor = accent
+  ctx.fillRect(0, 0, 128, 256)
+  const grain = finish('paving')?.image
+  if (grain) {
+    ctx.globalCompositeOperation = 'overlay'
+    ctx.globalAlpha = .52
+    ctx.drawImage(grain, 0, 0, 128, 128)
+    ctx.drawImage(grain, 0, 128, 128, 128)
+    ctx.globalCompositeOperation = 'source-over'
+    ctx.globalAlpha = 1
   }
+  if (locked) {
+    ctx.strokeStyle = '#dbcbad2d'
+    ctx.lineWidth = 8
+    for (let y = 0; y < 360; y += 23) {
+      ctx.beginPath()
+      ctx.moveTo(9, y - 105)
+      ctx.lineTo(120, y)
+      ctx.stroke()
+    }
+  }
+  for (const x of [19, 94]) {
+    ctx.fillStyle = '#132228'
+    ctx.fillRect(x + 1, 28, 15, 7)
+    ctx.fillStyle = locked ? '#a19a91' : accent
+    ctx.fillRect(x, 27, 14, 5)
+  }
+  ctx.restore()
+  ctx.beginPath()
+  ctx.roundRect(9, 10, 110, 236, 18)
+  ctx.lineWidth = 8
+  ctx.strokeStyle = '#1b2330'
+  ctx.stroke()
+  ctx.lineWidth = locked ? 2.4 : 3.5
+  ctx.strokeStyle = locked ? '#ddd2bb' : accent
+  if (locked) ctx.setLineDash([9, 6])
   ctx.stroke()
   const texture = new T.CanvasTexture(canvas)
   texture.colorSpace = T.SRGBColorSpace
@@ -793,19 +492,17 @@ function travelProgress(time) {
 }
 
 export class World {
-  constructor(host, models, { level, state, reduceMotion = false, showSymbols = true, onFrame, clockRate = () => 1 } = {}) {
+  constructor(host, { level, state, reduceMotion = false, showSymbols = true, onFrame, clockRate = () => 1 }) {
     this.host = host
-    this.models = models
     this.level = level
     this.reduceMotion = reduceMotion
     this.showSymbols = showSymbols
     this.onFrame = onFrame
     this.clockRate = clockRate
-    this.scene = sceneFor(level)
+    this.scene = sceneFor(level.district)
     this.renderer = new T.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' })
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
-    this.renderer.toneMapping = level ? T.NeutralToneMapping : T.ACESFilmicToneMapping
-    this.renderer.toneMappingExposure = level ? 1.02 : 1.13
+    this.renderer.toneMapping = T.NeutralToneMapping
+    this.renderer.toneMappingExposure = 1.0
     this.renderer.domElement.setAttribute('aria-hidden', 'true')
     this.renderer.domElement.addEventListener('webglcontextlost', event => {
       event.preventDefault()
@@ -819,8 +516,8 @@ export class World {
     })
     host.append(this.renderer.domElement)
     this.camera = new T.OrthographicCamera(-1, 1, 1, -1, .1, 90)
-    this.camera.position.set(...(level ? [0, SCENE_FRAME.cameraY, SCENE_FRAME.cameraZ] : [13, 15.7, 17]))
-    this.camera.lookAt(0, 0, level ? SCENE_FRAME.centerZ : 0)
+    this.camera.position.set(0, SCENE_FRAME.cameraY, SCENE_FRAME.cameraZ)
+    this.camera.lookAt(0, 0, SCENE_FRAME.centerZ)
     this.buses = new T.Group()
     this.platforms = new T.Group()
     this.scenery = new T.Group()
@@ -828,41 +525,33 @@ export class World {
     this.scene.add(this.scenery, this.buses, this.platforms, this.bays)
     this.busMeshes = new Map()
     this.parkedMeshes = new Map()
-    if (level) {
-      const district = DISTRICTS[level.district]
-      this.cellX = Math.min(10.8 / level.width, 1.37)
-      this.cellZ = Math.min(12.2 / level.height, 1.54)
-      makeRoundabout(this.scenery, level.district, district)
-      gameScenery(this.scenery, district)
-      mergeScenery(this.scenery)
-      const horizon = document.createElement('img')
-      horizon.className = 'park-horizon'
-      horizon.alt = ''
-      horizon.src = root + districtArt(district)
-      this.horizon = horizon
-      host.prepend(horizon)
-      const sculpture = new T.Sprite(new T.SpriteMaterial({ transparent: true, alphaTest: .025, toneMapped: false }))
-      sculpture.position.set(0, .18, TERMINAL.z - .15)
-      sculpture.center.set(.5, .16)
-      sculpture.visible = false
-      this.centerpiece = sculpture
-      this.centerTexture = new T.TextureLoader().load(root + districtCenter(district), texture => {
-        if (this.disposed) return
-        const ratio = texture.image.width / texture.image.height
-        const width = Math.min(2.57, 2.53 * ratio)
-        sculpture.scale.set(width, width / ratio, 1)
-        sculpture.material.map = texture
-        sculpture.material.needsUpdate = true
-        sculpture.visible = true
-        host.dataset.centerpiece = district.art
-        this.render()
-      })
-      this.centerTexture.colorSpace = T.SRGBColorSpace
-      this.scene.add(sculpture)
-      this.effects = new PlazaEffects(this.scene, district, level.district)
-      this.crowd = new Crowd(this.scene, level)
-      this.updateState(state)
-    } else heroScenery(this.scenery, models)
+    const district = DISTRICTS[level.district]
+    this.cellX = Math.min(10.8 / level.width, 1.37)
+    this.cellZ = Math.min(12.2 / level.height, 1.54)
+    makeRoundabout(this.scenery, level.district, district)
+    gameScenery(this.scenery, district)
+    mergeScenery(this.scenery)
+    const sculpture = new T.Sprite(new T.SpriteMaterial({ transparent: true, alphaTest: .025, toneMapped: false }))
+    sculpture.position.set(0, .18, TERMINAL.z - .15)
+    sculpture.center.set(.5, .16)
+    sculpture.visible = false
+    this.centerpiece = sculpture
+    this.centerTexture = new T.TextureLoader().load(root + districtCenter(district), texture => {
+      if (this.disposed) return
+      const ratio = texture.image.width / texture.image.height
+      const width = Math.min(2.57, 2.53 * ratio)
+      sculpture.scale.set(width, width / ratio, 1)
+      sculpture.material.map = texture
+      sculpture.material.needsUpdate = true
+      sculpture.visible = true
+      host.dataset.centerpiece = district.art
+      this.render()
+    })
+    this.centerTexture.colorSpace = T.SRGBColorSpace
+    this.scene.add(sculpture)
+    this.effects = new PlazaEffects(this.scene, district, level.district)
+    this.crowd = new Crowd(this.scene, level)
+    this.updateState(state)
     this.observer = new ResizeObserver(() => this.resize())
     this.observer.observe(host)
     this.resize()
@@ -878,13 +567,19 @@ export class World {
     this.camera.bottom = frame.top - frame.height
     this.camera.updateProjectionMatrix()
     this.camera.updateMatrixWorld()
+    const ratio = Math.min(window.devicePixelRatio || 1, 2.35, Math.sqrt(2_100_000 / (width * height)))
+    if (this.renderer.getPixelRatio() !== ratio) this.renderer.setPixelRatio(ratio)
     this.renderer.setSize(width, height, false)
     this.render()
     this.onFrame?.(this)
   }
 
   render() {
-    if (!this.contextLost) this.renderer.render(this.scene, this.camera)
+    if (this.contextLost || this.disposed || this.drawFrame) return
+    this.drawFrame = requestAnimationFrame(() => {
+      this.drawFrame = undefined
+      if (!this.contextLost) this.renderer.render(this.scene, this.camera)
+    })
   }
 
   paintCrowd(state) {
@@ -963,7 +658,7 @@ export class World {
   platformVehicle(bus, slot) {
     const { type } = this.dimensions(bus)
     const { length, width, height } = modelSize(type, PARKED_SCALE[type])
-    const parked = vehicle(this.models, bus.color, length, width, 0, true, this.showSymbols, type, height)
+    const parked = vehicle(bus.color, length, width, this.showSymbols, type, height)
     parked.position.copy(this.slotPoint(slot))
     parked.rotation.y = BAY_ANGLE
     this.platforms.add(parked)
@@ -982,7 +677,7 @@ export class World {
       }
       if (present && !object) {
         const { length, width, height, type } = this.dimensions(bus)
-        const busMesh = vehicle(this.models, hidden ? MYSTERY_COLOR : bus.color, length, width, bus.direction, true, this.showSymbols, type, height)
+        const busMesh = vehicle(hidden ? MYSTERY_COLOR : bus.color, length, width, this.showSymbols, type, height)
         busMesh.position.copy(this.center(bus))
         busMesh.rotation.y = this.heading(bus)
         busMesh.userData.hidden = hidden
@@ -1095,6 +790,7 @@ export class World {
 
   destroy() {
     this.disposed = true
+    cancelAnimationFrame(this.drawFrame)
     this.crowd?.destroy()
     this.observer.disconnect()
     this.scene.traverse(object => {
@@ -1107,7 +803,6 @@ export class World {
     this.renderer.dispose()
     this.renderer.forceContextLoss()
     this.renderer.domElement.remove()
-    this.horizon?.remove()
     this.centerTexture?.dispose()
     this.centerpiece?.material.dispose()
     this.effects?.destroy()

@@ -45,6 +45,12 @@ for (const [engine, options, device, name] of launch) {
     if (device.hasTouch) await page.addStyleTag({ content: '.play-stage { --game-safe-top: 62px; --game-safe-bottom: 34px }' })
     await page.locator('.world > canvas').waitFor()
     await page.locator('.world[data-centerpiece=blumenpark]').waitFor()
+    const panorama = await page.locator('.park-horizon').evaluate(async image => {
+      await image.decode()
+      const style = getComputedStyle(image)
+      return { width: image.naturalWidth, opacity: style.opacity, mask: style.maskImage }
+    })
+    assert.deepEqual(panorama, { width: 1448, opacity: '1', mask: 'none' })
     assert.equal(await page.locator('[data-bus]').count(), 34)
     assert.equal(await page.locator('[data-slot]').count(), 7)
     const fit = await page.evaluate(() => {
@@ -122,6 +128,10 @@ for (const [engine, options, device, name] of launch) {
     await button('Weiterspielen').click()
     await page.locator('.world > canvas').waitFor()
     await page.locator('.world[data-centerpiece=blumenpark]').waitFor()
+    await page.locator('.park-horizon').evaluate(image => image.decode())
+    const textures = await page.evaluate(() => performance.getEntriesByType('resource')
+      .filter(entry => entry.name.includes('/art/materialien/')).length)
+    assert.equal(textures, 4)
     assert.equal(await boarded(), 16)
     for (const { id } of level.buses.slice(1)) await send(id)
     await page.getByRole('heading', { name: 'Hui, alle an Bord!' }).waitFor()

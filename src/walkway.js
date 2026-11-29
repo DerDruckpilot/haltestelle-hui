@@ -15,6 +15,7 @@ export const BAY_COUNT = 7
 export const BAY_Z = -2.02
 export const BAY_DOOR_Z = -1.64
 export const BAY_ANGLE = .24
+export const APRON_EDGE = -3.57
 
 // Radius, render shape, and phase of the eight district walks. Rendering and
 // crowd movement sample the same curves, including where the queues join.

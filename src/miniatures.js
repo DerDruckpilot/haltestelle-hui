@@ -1,14 +1,15 @@
 import {
-  Color, CylinderGeometry, Group, Mesh, MeshPhysicalMaterial, SphereGeometry,
+  Color, CylinderGeometry, Group, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, SphereGeometry,
 } from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { COLORS, MYSTERY_INK, VEHICLES } from './game.js'
+import { finish } from './finishes.js'
 
 const vehicleForms = new Map()
 const paint = new Map()
 const fixedInks = {
-  glass: ['#142f48', .19], tint: ['#416881', .24], seal: ['#202d3b', .47],
+  glass: ['#17334e', .13], tint: ['#597993', .20], seal: ['#202d3b', .47],
   rubber: ['#171c24', .62], tireWall: ['#333b43', .55], hub: ['#d9e4ed', .26],
   lamps: ['#fff0bb', .22], rear: ['#ed3261', .28], indicator: ['#ffa921', .33],
   chrome: ['#b5c0cd', .27], plate: ['#f5ecdc', .43],
@@ -22,10 +23,15 @@ function vehicleMaterial(name, index) {
   const [color, roughness] = fixedInks[name] ?? [
     name === 'roof' ? highlight : name === 'lip' ? main.clone().multiplyScalar(.72) : main, .27,
   ]
-  const material = new MeshPhysicalMaterial({
-    color, roughness, clearcoat: name === 'rubber' ? 0 : .38, clearcoatRoughness: .24,
-    metalness: name === 'chrome' || name === 'hub' ? .29 : .08,
-  })
+  const metals = name === 'chrome' || name === 'hub'
+  const surface = { color, roughness, metalness: metals ? .46 : .11 }
+  const material = fixedInks[name] && name !== 'glass'
+    ? new MeshStandardMaterial(surface)
+    : new MeshPhysicalMaterial({ ...surface, clearcoat: .63, clearcoatRoughness: .14 })
+  if (!fixedInks[name]) {
+    material.map = material.bumpMap = finish('karosserie')
+    material.bumpScale = .011
+  }
   if (name === 'lamps' || name === 'rear' || name === 'indicator') {
     material.emissive.set(name === 'lamps' ? '#ffc467' : color)
     material.emissiveIntensity = name === 'lamps' ? .46 : .19
@@ -128,7 +134,7 @@ function vehicleForm(type) {
       box('roof', .018, .035, .83, sign * .495, .591, -.005, .008)
     }
     box('lip', .029, .040, .73, x * 1.077, .403, .018, .012)
-    box('roof', .026, .014, .67, x * 1.078, .449, .031, .006)
+    box('chrome', .013, .014, .65, x * 1.097, .449, .031, .006)
     if (bus) {
       for (let i = 0; i < 4; i++) box('seal', .018, .014, .15, sign * .500, .491 + .025 * i, .344, .006)
     }
@@ -168,6 +174,8 @@ function vehicleForm(type) {
     }
   }
   if (bus) {
+    box('lip', .61, .019, .158, 0, .999, -.245, .009)
+    box('roof', .54, .019, .145, 0, 1.009, -.245, .009)
     box('roof', .43, .035, .229, 0, .993, .262, .017)
     for (let row = 0; row < 3; row++) box('lip', .331, .013, .017, 0, 1.013, .205 + row * .050, .006)
     box('seal', .34, .054, .027, 0, .861, -.477, .011)
@@ -197,6 +205,7 @@ export function toyVehicle(type, color, scale) {
 export function passengerForm() {
   const { bulb, pack } = modelParts()
   bulb('shirt', 0, 1.03, 0, .35, .42, .225)
+  bulb('shirt', 0, 1.07, .19, .233, .256, .120)
   bulb('pants', 0, .64, .012, .29, .23, .215)
   bulb('skin', 0, 1.58, -.012, .265, .30, .235)
   bulb('hair', 0, 1.682, .066, .267, .23, .213)
@@ -208,6 +217,9 @@ export function passengerForm() {
     bulb('shirt', side * .317, 1.037, .005, .127, .245, .128)
     bulb('skin', side * .356, .85, -.022, .102, .137, .105)
     bulb('skin', side * .239, 1.542, -.01, .056, .091, .074)
+    bulb('hair', side * .083, 1.557, -.230, .024, .025, .013)
+    bulb('detail', side * .163, 1.069, -.170, .029, .195, .026)
+    bulb('detail', side * .136, .085, -.136, .101, .029, .109)
   }
   return Object.fromEntries(pack())
 }
