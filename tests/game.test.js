@@ -3,7 +3,7 @@ import test from 'node:test'
 import { blockers, getLevel, LEVELS, mysteryHidden, onBoard, VEHICLES } from '../src/game.js'
 import { balance, buyPlace, defaults, nextLevel, placesFor, readData, writeData } from '../src/storage.js'
 import { copyTraffic, createTraffic, dispatch, freeBay, loadTraffic, serializeTraffic, settleTraffic, tickTraffic, trafficHint } from '../src/traffic.js'
-import { BAY_COUNT, BAY_DOOR_Z, BOARDING_SPEED, RING_SIZE, boardingPath, canBoard, enteringPath, ringPosition, toPlate, walkAt } from '../src/walkway.js'
+import { BAY_COUNT, BAY_DOOR_Z, BOARDING_SPEED, RING_LANES, RING_SIZE, TERMINAL, boardingPath, canBoard, enteringPath, ringBoundary, ringPosition } from '../src/walkway.js'
 
 test('all 40 levels can be won with the planned spaces while people circulate and refill from both sides', () => {
   assert.equal(LEVELS.length, 40)
@@ -19,7 +19,7 @@ test('all 40 levels can be won with the planned spaces while people circulate an
     assert.ok(level.buses.length >= 34)
     assert.ok(level.buses.filter(bus => blockers(level, state, bus).length).length / level.count >= .70)
     const next = [...state.next]
-    assert.equal(state.ring.length, 72)
+    assert.equal(state.ring.length, 42)
     assert.equal(state.places, level.plannedPlaces)
     assert.ok(onBoard(state, level.buses.at(-1).id))
     assert.equal(trafficHint(level, state), 0)
@@ -95,12 +95,13 @@ test('matching riders can leave elsewhere in the ring, reserve a seat and board 
   assert.equal(state.ring[0], 0)
   assert.equal(state.boarded, 0)
   assert.equal(state.parked[0].reserved, 2)
-  const route = state.boarding[0].path
-  const start = walkAt(route, 0)
-  const later = walkAt(route, BOARDING_SPEED * .5)
-  assert.ok(Math.abs(Math.hypot(start.x - later.x, start.z - later.z) - BOARDING_SPEED * .5) < .0001)
+  const times = state.boarding.map(walk => walk.path.distance / BOARDING_SPEED)
+  const first = Math.min(...times)
+  const last = Math.max(...times)
+  tickTraffic(level, state, first - .01)
+  assert.equal(state.boarded, 0)
   const frozen = serializeTraffic(state)
-  tickTraffic(level, state, 20)
+  tickTraffic(level, state, last - first + .02)
   assert.equal(state.boarded, 2)
   assert.equal(state.parked[0], null)
   const restored = loadTraffic(level, frozen, 3)
@@ -109,25 +110,30 @@ test('matching riders can leave elsewhere in the ring, reserve a seat and board 
   assert.equal(restored.parked[0].reserved, 2)
 })
 
-test('walkers enter on the dark ring and take the central exit past the benches', () => {
-  const paths = []
-  for (let lane = 0; lane < 4; lane++) {
-    assert.ok(toPlate(ringPosition(lane + Math.floor(RING_SIZE / 8) * 4, 0)).v < .32)
-    for (let side = 0; side < 2; side++) paths.push(enteringPath(side, side, lane))
-    for (let time = 0; time < 36; time += .12) {
-      const from = ringPosition(lane, time)
-      if (canBoard(from)) {
-        const { u, v } = toPlate(from)
-        assert.ok(u > .35 && u < .65 && v > .77)
-        paths.push(boardingPath(from, 0), boardingPath(from, BAY_COUNT - 1))
+test('the eight course shapes feed walkers into the ring and lead them out toward the bays', () => {
+  const shapes = []
+  for (let district = 0; district < 8; district++) {
+    const right = ringBoundary(.25, 1, district)
+    const left = ringBoundary(.75, 1, district)
+    assert.ok(right.x - left.x < 4.65)
+    shapes.push(JSON.stringify([right, left, ringBoundary(.125, .5, district)]))
+    for (let lane = 0; lane < RING_LANES; lane++) {
+      assert.ok(ringPosition(lane + RING_SIZE / 2, 0, {}, RING_SIZE, district).z < TERMINAL.z)
+      for (let side = 0; side < 2; side++) {
+        const path = enteringPath(side, side * 5, lane, district)
+        assert.ok(path.distance > .7)
+        assert.ok(Math.abs(path.points.at(-1).x) < 2.4)
+      }
+      for (let t = 0; t < 16; t += .13) {
+        const from = ringPosition(lane, t, {}, RING_SIZE, district)
+        if (!canBoard(from)) continue
+        const route = boardingPath(from, district % BAY_COUNT)
+        assert.equal(route.points.at(-1).z, BAY_DOOR_Z)
+        assert.ok(route.points.every((point, index) => index === 0 || point.z >= route.points[index - 1].z))
       }
     }
   }
-  for (const path of paths) for (let distance = 0; distance < path.distance; distance += .04) {
-    const { u, v } = toPlate(walkAt(path, distance))
-    assert.ok(!(v > .84 && v < .962 && ((u > .16 && u < .26) || (u > .75 && u < .845))))
-    assert.ok(!(u > .39 && u < .47 && v > .58 && v < .67))
-  }
+  assert.equal(new Set(shapes).size, 8)
 })
 
 test('a fourth vehicle cannot use a locked spot and undo does not mutate its snapshot', () => {
@@ -175,39 +181,23 @@ test('earned coins and parking unlocks belong to a single profile and persist', 
   assert.equal(nextLevel(restored.profiles[1]), 1)
 })
 
-test('saved rounds from both older layouts retain passengers, parking and undo', () => {
+test('older active rounds are retired while stars, coins and purchases carry forward', () => {
   const saved = defaults()
-  saved.profiles[0].stars = { 1: 3 }
-  saved.profiles[0].run = { id: 2, layout: 2, moves: [0, 1], helps: 1 }
-  saved.profiles[1].run = { id: 1, moves: [0], helps: 0 }
-  const restored = readData({ getItem: () => JSON.stringify(saved) })
-  assert.equal(restored.profiles[0].run.traffic.boarded, 16)
-  assert.equal(restored.profiles[0].run.traffic.parked[0].left, 8)
-  assert.equal(restored.profiles[0].run.undo.length, 2)
-  assert.equal(restored.profiles[0].run.helps, 1)
-  assert.equal(restored.profiles[0].stars[1], 3)
-  assert.equal(restored.profiles[1].run.layout, 1)
-  assert.equal(restored.profiles[1].run.traffic.boarded, 4)
+  const profile = saved.profiles[0]
+  profile.name = 'Mama'
+  profile.stars = { 1: 3, 2: 2, 3: 1 }
+  assert.ok(buyPlace(profile))
+  profile.run = { id: 4, layout: 5, helps: 1, traffic: { boarded: 31 } }
+  const restored = readData({ getItem: () => JSON.stringify(saved) }).profiles[0]
+  assert.equal(restored.run, null)
+  assert.equal(restored.name, 'Mama')
+  assert.deepEqual(restored.stars, { 1: 3, 2: 2, 3: 1 })
+  assert.equal(nextLevel(restored), 4)
+  assert.equal(balance(restored), 40)
+  assert.equal(placesFor(restored), 4)
 })
 
-test('an unopened old puzzle starts with the new colours while an active round retains its layout', () => {
-  const saved = defaults()
-  const level = getLevel(1, 2)
-  const state = createTraffic(level)
-  saved.profiles[0].run = { id: 1, layout: 2, traffic: serializeTraffic(state) }
-  const previous = getLevel(1, 3)
-  const active = createTraffic(previous)
-  dispatch(previous, active, 0)
-  settleTraffic(previous, active)
-  saved.profiles[1].run = { id: 1, layout: 3, traffic: serializeTraffic(active) }
-  const restored = readData({ getItem: () => JSON.stringify(saved) })
-  assert.equal(restored.profiles[0].run.layout, getLevel(1).layout)
-  assert.equal(restored.profiles[1].run.layout, 3)
-  assert.equal(restored.profiles[1].run.traffic.boarded, active.boarded)
-})
-
-
-test('six-bay saves retain active boarding when the seventh bay is added', () => {
+test('a current save retains active boarding and available bays', () => {
   const level = { count: 2, queue: [0, 0, 0, 0, 1, 1], buses: [
     { id: 0, seats: 4, color: 0, cells: [], travel: [] },
     { id: 1, seats: 2, color: 1, cells: [], travel: [] },
@@ -217,7 +207,6 @@ test('six-bay saves retain active boarding when the seventh bay is added', () =>
   state.parked[slot].arriving = false
   tickTraffic(level, state, .04)
   const data = serializeTraffic(state)
-  data.parked.pop()
   const saved = loadTraffic(level, data, 6)
   assert.equal(saved.parked.length, BAY_COUNT)
   assert.equal(saved.places, 6)

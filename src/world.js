@@ -3,11 +3,11 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { COLORS, COLOR_GLYPHS, DIRECTIONS, DISTRICTS, MYSTERY_COLOR, MYSTERY_INK, mysteryHidden, onBoard, VEHICLES } from './game.js'
-import { districtArt } from './districts.js'
+import { COURSE_PALETTES, districtArt, districtCenter } from './districts.js'
 import { toyVehicle } from './miniatures.js'
-import { Crowd, inletCurve } from './crowd.js'
+import { Crowd } from './crowd.js'
 import { PlazaEffects } from './plaza-effects.js'
-import { BAY_ANGLE, BAY_COUNT, BAY_Z, SCENE_FRAME, TERMINAL, bayX, ringBoundary } from './walkway.js'
+import { BAY_ANGLE, BAY_COUNT, BAY_Z, LOT_REAR, LOT_Z, SCENE_FRAME, TERMINAL, bayX, feederWalk, ringBoundary, sceneBounds, walkAt } from './walkway.js'
 
 const loader = new GLTFLoader()
 const root = import.meta.env.BASE_URL
@@ -447,14 +447,14 @@ function floor(parent, width, depth, z, y, material) {
   return mesh
 }
 
-function ring(parent, inner, outer, ink, height) {
-  const key = ['terminal-ring', inner, outer].join('/')
+function ring(parent, district, inner, outer, ink, height) {
+  const key = ['terminal-ring', district, inner, outer].join('/')
   const shape = geometry(key, () => {
     const vertices = []
     const indices = []
     for (let i = 0; i <= 80; i++) {
       for (const lane of [inner, outer]) {
-        const point = ringBoundary(i / 80, lane)
+        const point = ringBoundary(i / 80, lane, district)
         vertices.push(point.x, 0, point.z)
       }
       if (i < 80) {
@@ -472,21 +472,20 @@ function ring(parent, inner, outer, ink, height) {
   add(parent, shape, ink, 0, height, 0)
 }
 
-function path(parent, side, width, ink, height) {
-  const key = ['inlet-surface', side, width].join('/')
+function path(parent, district, side, width, ink, height) {
+  const key = ['inlet-surface', district, side, width].join('/')
   const shape = geometry(key, () => {
-    const curve = inletCurve(side)
+    const curve = feederWalk(side, district)
     const vertices = []
     const indices = []
-    for (let i = 0; i <= 40; i++) {
-      const center = curve.getPointAt(i / 40)
-      const tangent = curve.getTangentAt(i / 40)
+    for (let i = 0; i <= 112; i++) {
+      const center = walkAt(curve, curve.distance * i / 112)
       for (const offset of [-width / 2, width / 2]) {
-        vertices.push(center.x + tangent.z * offset, 0, center.z - tangent.x * offset)
+        vertices.push(center.x + Math.cos(center.yaw) * offset, 0, center.z - Math.sin(center.yaw) * offset)
       }
-      if (i < 40) {
+      if (i < 112) {
         const n = i * 2
-        indices.push(n, n + 2, n + 1, n + 1, n + 2, n + 3)
+        indices.push(n, n + 1, n + 2, n + 1, n + 3, n + 2)
       }
     }
     const mesh = new T.BufferGeometry()
@@ -499,38 +498,21 @@ function path(parent, side, width, ink, height) {
   add(parent, shape, ink, 0, height, 0)
 }
 
-function plantedIsland(parent, district) {
-  const { z } = TERMINAL
-  const theme = DISTRICTS[district]
-  const lawn = ball(parent, 1, theme.turf, 0, .015, z, .11)
-  lawn.scale.set(2.26, .15, 1.63)
-  const plant = district === 3 ? '#9371c7' : '#398f67'
-  tree(parent, -1.66, z - .59, .68, plant, .13)
-  tree(parent, 1.53, z + .63, .52, plant, .12)
-  tree(parent, 1.80, z - .66, .43, '#61bc87', .11)
-  flowers(parent, -1.48, z + .64, 5, .13)
-  flowers(parent, 1.47, z - .04, 5, .13)
-  flowers(parent, -.66, z - 1.26, 3, .10)
-  bench(parent, -.68, z + .92, .13)
-  const x = .18
-  const span = district === 1 ? .92 : .76
-  cylinder(parent, span + .08, .15, '#f3ddab', x, .17, z)
-  cylinder(parent, span, .12, district === 3 ? '#9575dd' : '#479dcd', x, .24, z)
-  cylinder(parent, span * .76, .02, district === 3 ? '#b9a7f8' : '#86d8ef', x, .31, z)
-  cylinder(parent, .12, .51, '#fff3cd', x, .47, z)
-  cylinder(parent, .31, .09, '#fff3cd', x, .70, z, .39)
-  cylinder(parent, .32, .026, '#9cdcf1', x, .76, z)
-  ball(parent, .084, '#def9ff', x, .86, z)
-  for (const side of [-1, 1]) {
-    ball(parent, .055, '#c9effa', x + side * .41, .57, z + .18)
-    ball(parent, .039, '#d3f2ff', x + side * .52, .40, z + .23)
-  }
-  if (district > 0) districtDetails(parent, district, -3.1, -10.42)
+function islandSurface(parent, district, color) {
+  const shape = geometry('island:' + district, () => {
+    const outline = new T.Shape()
+    for (let i = 0; i < 96; i++) {
+      const { x, z } = ringBoundary(i / 96, .045, district)
+      if (i) outline.lineTo(x, -z)
+      else outline.moveTo(x, -z)
+    }
+    outline.closePath()
+    return new T.ShapeGeometry(outline).rotateX(-Math.PI / 2)
+  })
+  add(parent, shape, color, 0, .092)
 }
 
-const LOT_Z = 6.25
 const LOT_FRONT = -.54
-const LOT_REAR = 12.51
 const DRIVE_LANE_Z = -.66
 const PARKED_SCALE = { car: .96, van: .94, bus: .74, shuttle: .96, articulated: .58 }
 
@@ -623,20 +605,88 @@ function flowerPot(group, x, z) {
   }
 }
 
-function parkFallback(group, level) {
-  const terminal = surface('plaza:' + level.district, '#d0bdae', 3.8, 3.8, true)
-  floor(group, 13.1, 10.4, -8.17, .012, terminal)
-  for (const side of [-1, 1]) {
-    path(group, side, 1.67, '#f6d9bd', .041)
-    path(group, side, 1.42, '#555e73', .054)
-    tree(group, side * 5.62, -5.6, .61, '#d46b96', .029)
-    flowers(group, side * 4.5, -4.65, 5, .052)
-    lamppost(group, side * 4.98, -4.23, .039, side > 0)
-    bench(group, side * 3.68, -4.08, .031)
+function terraceMaterial(district, ground, road) {
+  const key = 'terrace:' + district
+  if (materials.has(key)) return materials.get(key)
+  const canvas = document.createElement('canvas')
+  canvas.width = 256
+  canvas.height = 384
+  const ctx = canvas.getContext('2d')
+  const wash = ctx.createLinearGradient(0, 0, 0, 384)
+  wash.addColorStop(0, ground + '00')
+  wash.addColorStop(.32, ground + '79')
+  wash.addColorStop(.57, ground)
+  wash.addColorStop(.90, ground)
+  wash.addColorStop(1, road)
+  ctx.fillStyle = wash
+  ctx.fillRect(0, 0, 256, 384)
+  ctx.fillStyle = '#fff2cd26'
+  for (let y = 124; y < 367; y += 12) {
+    ctx.fillRect(0, y, 256, .65)
+    for (let x = (y % 24 ? 0 : 10); x < 256; x += 20) ctx.fillRect(x, y, .56, 12)
   }
-  ring(group, 0, 1, '#fce1c7', .050)
-  ring(group, .055, .945, '#58617a', .067)
-  plantedIsland(group, level.district)
+  const texture = new T.CanvasTexture(canvas)
+  texture.colorSpace = T.SRGBColorSpace
+  const material = new T.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, toneMapped: false })
+  materials.set(key, material)
+  return material
+}
+
+function vergeDetails(group, district, theme, color) {
+  for (const side of [-1, 1]) {
+    const x = side * 3.78
+    if (district === 0 || district === 5) {
+      tree(group, x, -5.55, .69, district === 0 ? '#e788ac' : '#e58d40', .023)
+      flowers(group, x + side * .65, -4.62, 8, .038)
+      bench(group, x, -4.36, .031)
+    } else if (district === 1) {
+      const crown = '#42a67d'
+      cylinder(group, .09, 1.2, '#91644b', x, .64, -5.13)
+      for (let i = 0; i < 5; i++) {
+        const leaf = ball(group, .38, crown, x + Math.cos(i * 1.24) * .31, 1.24, -5.13 + Math.sin(i * 1.24) * .36, .31)
+        leaf.scale.x *= 1.4
+      }
+      box(group, .52, .25, .33, color, x, .15, -4.17, .055)
+    } else if (district === 2) {
+      for (let i = 0; i < 4; i++) ball(group, .42 + .06 * i, theme.color, x + side * i * .32, .38 + i * .04, -5.16 - i * .13, .63)
+      cylinder(group, .28, .12, color, x, .09, -4.27, .23)
+    } else {
+      for (let i = 0; i < 3; i++) {
+        const facet = add(group, geometry('landmark crystal', () => new T.OctahedronGeometry(1)), i === 2 ? theme.control : color,
+          x + side * i * .44, .29 + i * .13, -5.11 + i * .25)
+        facet.scale.set(.32 - i * .045, .43 + i * .12, .28)
+        facet.rotation.z = side * i * .24
+      }
+    }
+    dockLantern(group, side * 2.40, -4.05)
+  }
+}
+
+function makeRoundabout(group, id, theme) {
+  const [ground, track, island, trim] = COURSE_PALETTES[id]
+  floor(group, 33, 12.5, -9.40, .007, terraceMaterial(id, ground, theme.road))
+  const lining = new T.MeshBasicMaterial({ color: trim, toneMapped: false })
+  const pavement = roadMaterial(theme.art + '-roundabout', [track, theme.road], 1, 1)
+  for (const side of [0, 1]) {
+    path(group, id, side, 1.33, trim, .036)
+    path(group, id, side, 1.13, pavement, .050)
+  }
+  ring(group, id, -.07, 1.11, trim, .054)
+  ring(group, id, .008, 1, pavement, .072)
+  islandSurface(group, id, island)
+  ring(group, id, -.014, .025, lining, .111)
+
+  const tiles = [18, 21, 16, 22, 24, 18, 20, 25][id]
+  for (let i = 0; i < tiles; i++) {
+    // The two breaks are where the feeder paths merge into the loop.
+    const phase = i / tiles
+    if (Math.abs(phase - .264) < .065 || Math.abs(phase - .73) < .065) continue
+    const { x, z } = ringBoundary(phase, 1.04, id)
+    if (id === 0 || id === 5) ball(group, .074, i % 2 ? trim : theme.particle, x, .108, z, .56)
+    else if (id === 3 || id === 6) ball(group, .061, lining, x, .115, z, .63)
+    else box(group, .11, .045, .095, trim, x, .101, z, .022)
+  }
+  vergeDetails(group, id, theme, trim)
 }
 
 function gameScenery(group, district) {
@@ -645,7 +695,7 @@ function gameScenery(group, district) {
   const apron = roadMaterial(district.art + '-apron', [shade(1.14), shade(.84)], 1, 1)
   const dock = roadMaterial(district.art + '-dock', [shade(.75), shade(1.09)], 1, 1)
   const lot = roadMaterial(district.art + '-lot', [shade(.83), shade(.96)], 1, 1)
-  floor(group, 13.4, 19.07, 5.56, .012, apron)
+  floor(group, 34, 24.8, 8.87, .012, apron)
   slab(group, 11.92, 2.73, .76, -2.19, .037, '#9b7d74')
   slab(group, 11.75, 2.62, .72, -2.19, .041, district.rim)
   slab(group, 11.35, 2.42, .66, -2.11, .049, dock)
@@ -782,35 +832,34 @@ export class World {
       const district = DISTRICTS[level.district]
       this.cellX = Math.min(10.8 / level.width, 1.37)
       this.cellZ = Math.min(12.2 / level.height, 1.54)
+      makeRoundabout(this.scenery, level.district, district)
       gameScenery(this.scenery, district)
       mergeScenery(this.scenery)
-      this.plaza = document.createElement('img')
-      this.plaza.className = 'plaza-art'
-      this.plaza.alt = ''
-      this.plaza.addEventListener('error', () => {
-        if (this.disposed) return
-        this.plaza.remove()
-        this.effects?.destroy()
-        this.effects = undefined
-        const fallback = new T.Group()
-        parkFallback(fallback, level)
-        mergeScenery(fallback)
-        this.scenery.add(fallback)
-        this.render()
-      }, { once: true })
-      this.plaza.src = root + 'art/blumenpark.webp'
-      host.prepend(this.plaza)
-      const verge = document.createElement('div')
-      verge.className = 'plaza-verge'
-      const scenery = new URL(root + districtArt(district), document.baseURI).href
-      verge.style.backgroundImage = 'url("' + scenery + '")'
-      host.prepend(verge)
       const horizon = document.createElement('img')
       horizon.className = 'park-horizon'
       horizon.alt = ''
-      horizon.src = scenery
-      host.append(horizon)
-      this.effects = new PlazaEffects(host, district)
+      horizon.src = root + districtArt(district)
+      this.horizon = horizon
+      host.prepend(horizon)
+      const sculpture = new T.Sprite(new T.SpriteMaterial({ transparent: true, alphaTest: .025, toneMapped: false }))
+      sculpture.position.set(0, .18, TERMINAL.z - .15)
+      sculpture.center.set(.5, .16)
+      sculpture.visible = false
+      this.centerpiece = sculpture
+      this.centerTexture = new T.TextureLoader().load(root + districtCenter(district), texture => {
+        if (this.disposed) return
+        const ratio = texture.image.width / texture.image.height
+        const width = Math.min(2.57, 2.53 * ratio)
+        sculpture.scale.set(width, width / ratio, 1)
+        sculpture.material.map = texture
+        sculpture.material.needsUpdate = true
+        sculpture.visible = true
+        host.dataset.centerpiece = district.art
+        this.render()
+      })
+      this.centerTexture.colorSpace = T.SRGBColorSpace
+      this.scene.add(sculpture)
+      this.effects = new PlazaEffects(this.scene, district, level.district)
       this.crowd = new Crowd(this.scene, level)
       this.updateState(state)
     } else heroScenery(this.scenery, models)
@@ -822,19 +871,14 @@ export class World {
   resize() {
     const { width, height } = this.host.getBoundingClientRect()
     if (!width || !height) return
-    const aspect = width / height
-    const hero = Math.max(14.8 / aspect, 10.95)
-    const viewWidth = this.level ? SCENE_FRAME.width : hero * aspect
-    const viewHeight = this.level ? SCENE_FRAME.height : viewWidth / aspect
-    const top = this.level ? SCENE_FRAME.top : viewHeight / 2
-    this.camera.left = -viewWidth / 2
-    this.camera.right = viewWidth / 2
-    this.camera.top = top
-    this.camera.bottom = top - viewHeight
+    const frame = sceneBounds(width, height)
+    this.camera.left = -frame.width / 2
+    this.camera.right = frame.width / 2
+    this.camera.top = frame.top
+    this.camera.bottom = frame.top - frame.height
     this.camera.updateProjectionMatrix()
     this.camera.updateMatrixWorld()
     this.renderer.setSize(width, height, false)
-    this.effects?.resize()
     this.render()
     this.onFrame?.(this)
   }
@@ -1063,7 +1107,9 @@ export class World {
     this.renderer.dispose()
     this.renderer.forceContextLoss()
     this.renderer.domElement.remove()
-    this.plaza?.remove()
+    this.horizon?.remove()
+    this.centerTexture?.dispose()
+    this.centerpiece?.material.dispose()
     this.effects?.destroy()
   }
 }

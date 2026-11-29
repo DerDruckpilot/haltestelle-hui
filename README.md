@@ -8,14 +8,14 @@ Haltestelle Hui! ist ein eigenständiges 3D-Bus-Puzzle auf Deutsch. Es hat 40 Le
 2. **Teilen → Zu Home-Bildschirm hinzufügen** wählen. Wenn Safari **Als Web-App öffnen** anbietet, die Option aktivieren und auf **Hinzufügen** tippen.
 3. Das Spiel einmal bei bestehender Internetverbindung vom Home-Bildschirm aus öffnen, damit die Web-App ihre Offline-Dateien ablegen kann.
 
-Spielstände und Einstellungen bleiben im jeweiligen Browser beziehungsweise in der installierten Web-App. Jedes Profil hat seinen eigenen Fortschritt und eigene Einstellungen. Die Web-App speichert beides auf dem Gerät. Wer schon über die [bisherige Spieladresse](https://haltestelle-hui.creamy-mint-9630.chatgpt.site) spielt, findet seinen vorhandenen Spielstand weiterhin dort. Jede Spieladresse hat ihren eigenen Speicher. Begonnene Fahrten aus der ersten Version behalten beim Fortsetzen ihr altes Rätsel. **Neu starten** lädt die erweiterte Runde.
+Spielstände und Einstellungen bleiben im jeweiligen Browser beziehungsweise in der installierten Web-App. Jede Spieladresse hat ihren eigenen Speicher. Version 1.8 übernimmt Profilnamen, abgeschlossene Level, Sterne, Münzen, Stellplätze und Einstellungen. Angefangene Fahrten aus älteren Versionen starten mit dem neuen Rundlauf von vorn. Die [bisherige Spieladresse](https://haltestelle-hui.creamy-mint-9630.chatgpt.site) bleibt ebenfalls erreichbar.
 
 ## So geht’s
 
 - Ein Fahrzeug fährt in Richtung seines Dachpfeils, wenn der Weg frei ist. Manche fahren schräg. Verdeckte Fahrzeuge zeigen ihre Farbe erst bei freier Ausfahrt. In den neuen Gebieten fahren auch Express-Shuttles und Gelenkbusse.
 - Die ersten Level haben acht Farben, spätere bis zu elf. Schicke zuerst Fahrzeuge für Gruppen, die bereits groß genug sind. Sonst können alle Stellplätze belegt sein, während die passenden Fahrgäste noch in den seitlichen Warteschlangen stehen.
 - Alle Fahrgäste auf dem unteren Abschnitt des Rundlaufs können zu einem Fahrzeug ihrer Farbe abbiegen, sobald ein Sitz frei ist. Beim Einsteigen und Nachrücken von beiden Seiten gehen sie zügiger als auf dem Rundweg.
-- Im verkleinerten Rundlauf haben 72 Fahrgäste Platz. Belegte Stellplätze zeigen in der Fahrzeugfarbe, wie viele Fahrgäste bis zur Abfahrt fehlen. Schnelle Abfahrten hintereinander ergeben eine Serie.
+- Im Rundlauf haben 42 Fahrgäste Platz. Belegte Stellplätze zeigen in der Fahrzeugfarbe, wie viele Fahrgäste bis zur Abfahrt fehlen. Schnelle Abfahrten hintereinander ergeben eine Serie.
 - Halte eine freie Stelle auf dem Spielfeld oder die Leertaste bei fokussiertem Spielfeld gedrückt, um Verkehr und Fahrgäste mit doppeltem Tempo zu bewegen. Loslassen stellt normales Tempo wieder her.
 - Beim Einsteigen gibt es einen Lichtimpuls und je nach Einstellung einen Ton. Browser mit Vibration API können außerdem kurz vibrieren.
 - Jedes Profil startet mit drei Stellplätzen. Ein erstmals gelöstes Level bringt 40 Münzen. Über **Pause → Stellplätze** oder einen gesperrten Stellplatz kannst du vier weitere Plätze für 80, 140, 220 und 320 Münzen freischalten. Ab Level 26 sind vier Stellplätze vorgesehen, ab Level 36 fünf.
@@ -37,7 +37,7 @@ Der Offline-Modus ist im Produktions-Build aktiv. Für die Browserprüfungen bei
 
 ## 3D-Modelle und Schriften
 
-- **Fahrzeuge von Innerscene** — [Kleinwagen](https://www.innerscene.com/tools/library/3d-parts/low-poly-city-car-6f062e21), [Kleinbus](https://www.innerscene.com/tools/library/3d-parts/minibus-8-m-8f4e1345) und [Stadtbus](https://www.innerscene.com/tools/library/3d-parts/low-poly-city-bus-49c04273), [CC0](https://creativecommons.org/publicdomain/zero/1.0/). Für die Szene im Hauptmenü eingefärbt und skaliert.
+- **Fahrzeuge von Innerscene** — [Kleinwagen](https://www.innerscene.com/tools/library/3d-parts/low-poly-city-car-6f062e21), [Kleinbus](https://www.innerscene.com/tools/library/3d-parts/minibus-8-m-8f4e1345) und [Stadtbus](https://www.innerscene.com/tools/library/3d-parts/low-poly-city-bus-49c04273), [CC0](https://creativecommons.org/publicdomain/zero/1.0/). Modellquellen früherer Versionen.
 - **Fahrgäste** — [Blocky Characters 2.0 von Kenney](https://kenney.nl/assets/blocky-characters), CC0. Modelle A und B mit eingefärbten Oberteilen. Originaler Lizenztext unter `public/models/`.
 - **Schriften** — Bricolage Grotesque und Nunito, SIL Open Font License 1.1. Lizenztexte unter `public/fonts/`.
 
@@ -69,7 +69,7 @@ Seitliche Wege präzisieren
 
 </details>
 
-Die Spielfahrzeuge und Fahrgäste werden aus den parametrischen 3D-Formen in [miniatures.js](src/miniatures.js) gerendert und beruhen auf dem Farb- und Formstil der Vorlage. Die bisher lizenzierten 3D-Modelle werden weiterhin im Hauptmenü verwendet.
+Die Spielfahrzeuge und Fahrgäste werden aus den parametrischen 3D-Formen in [miniatures.js](src/miniatures.js) gerendert und beruhen auf dem Farb- und Formstil der Vorlage.
 
 ### Themenkulissen in Version 1.7
 
@@ -84,3 +84,48 @@ Die Kulissen wurden mit dem eingebauten ImageGen-Modus erstellt. Jeder Prompt be
 - [herbstwald.webp](public/art/districts/herbstwald.webp) — Warm amber and scarlet forest, copper and gold miniature maple canopies, small timber covered bridge in the middle, a clear copper-pink autumn sky.
 - [vulkanhafen.webp](public/art/districts/vulkanhafen.webp) — A playful toy volcanic harbor, orange sunset, slate basalt, a distant small volcano and red-orange glowing lava channels, tiny harbour beacons and steamy rocks.
 - [polarlichtstation.webp](public/art/districts/polarlichtstation.webp) — A snowy toy expedition station in indigo polar twilight, small glass-roofed cyan research cabin in the centre, evergreen pines and ice to the sides, mint aurora ribbons.
+
+### Titelbild und Kreisel in Version 1.8
+
+Das Titelbild und die acht Kreiselmotive entstanden im eingebauten ImageGen-Modus. Die Motive wurden zugeschnitten und als WebP gespeichert. Die Kreiselmotive stehen auf einer im Spiel gebauten 3D-Fläche. Wege, Bordsteine, Fahrgäste und Partikeleffekte werden in Echtzeit gerendert.
+
+<details>
+<summary>Bilddateien und ImageGen-Prompts</summary>
+
+- [blumenpark](public/art/kreisel/blumenpark.webp)
+
+  > Use case: stylized-concept. Generate one original high-quality 3D toy-diorama centerpiece asset for the middle of a compact traffic roundabout in an indie game. Genuine transparent background, isolated, no sky, no canvas color, no surrounding ground beyond the object’s compact low oval base. God-view at roughly 55 degrees above the ground, looking down from the front, absolutely no yaw tilt and horizontal center axis. This object will be composited into a live Three.js game from the exact same fixed angle, keep the whole silhouette centred inside the asset, no floating props outside its low oval base, no extra shadow outside the object, avoid tall objects. Premium warm miniature game style with sculpted glossy details and soft shadows, sharp at small size. No people, road, characters, vehicles, text or labels. A small round limestone fountain with a teal water pool and blue water streams, petunia beds, two compact rounded flower bushes, antique rose-gold trim.
++
+- [sonnenbucht](public/art/kreisel/sonnenbucht.webp)
+
+  > Use case: stylized-concept. Generate one original high-quality 3D toy-diorama centerpiece asset for the middle of a compact traffic roundabout in an indie game. Genuine transparent background, isolated, no sky, no canvas color, no surrounding ground beyond the object’s compact low oval base. God-view at roughly 55 degrees above the ground, looking down from the front, absolutely no yaw tilt and horizontal center axis. This object will be composited into a live Three.js game from the exact same fixed angle, keep the whole silhouette centred inside the asset, no floating props outside its low oval base, no extra shadow outside the object, avoid tall objects. Premium warm miniature game style with sculpted glossy details and soft shadows, sharp at small size. No people, road, characters, vehicles, text or labels. A low white and coral striped toy lighthouse at the center of a flat oval of pale sand and turquoise tidepool, one shell and sea grasses. Sea-green, bright sun.
++
+- [wolkenviertel](public/art/kreisel/wolkenviertel.webp)
+
+  > Use case: stylized-concept. Generate one original high-quality 3D toy-diorama centerpiece asset for the middle of a compact traffic roundabout in an indie game. Genuine transparent background, isolated, no sky, no canvas color, no surrounding ground beyond the object’s compact low oval base. God-view at roughly 55 degrees above the ground, looking down from the front, absolutely no yaw tilt and horizontal center axis. This object will be composited into a live Three.js game from the exact same fixed angle, keep the whole silhouette centred inside the asset, no floating props outside its low oval base, no extra shadow outside the object, avoid tall objects. Premium warm miniature game style with sculpted glossy details and soft shadows, sharp at small size. No people, road, characters, vehicles, text or labels. A miniature pastel blue and ivory observatory on a low cloud island, floating lilac rings, glossy golden globe barely above the clouds, two little star finials. White and sky-blue dominate.
++
+- [sterneninsel](public/art/kreisel/sterneninsel.webp)
+
+  > Use case: stylized-concept. Generate one original high-quality 3D toy-diorama centerpiece asset for the middle of a compact traffic roundabout in an indie game. Genuine transparent background, isolated, no sky, no canvas color, no surrounding ground beyond the object’s compact low oval base. God-view at roughly 55 degrees above the ground, looking down from the front, absolutely no yaw tilt and horizontal center axis. This object will be composited into a live Three.js game from the exact same fixed angle, keep the whole silhouette centred inside the asset, no floating props outside its low oval base, no extra shadow outside the object, avoid tall objects. Premium warm miniature game style with sculpted glossy details and soft shadows, sharp at small size. No people, road, characters, vehicles, text or labels. A polished midnight-violet island with a raised cream crescent moon sculpture, brass and glass orrery, tiny lavender star lights and dark purple stones. Soft gold highlights, deep indigo and lilac.
++
+- [kristallgrotte](public/art/kreisel/kristallgrotte.webp)
+
+  > Use case: stylized-concept. Generate one original high-quality 3D toy-diorama centerpiece asset for the middle of a compact traffic roundabout in an indie game. Genuine transparent background, isolated, no sky, no canvas color, no surrounding ground beyond the object’s compact low oval base. God-view at roughly 55 degrees above the ground, looking down from the front, absolutely no yaw tilt and horizontal center axis. This object will be composited into a live Three.js game from the exact same fixed angle, keep the whole silhouette centred inside the asset, no floating props outside its low oval base, no extra shadow outside the object, avoid tall objects. Premium warm miniature game style with sculpted glossy details and soft shadows, sharp at small size. No people, road, characters, vehicles, text or labels. A compact cluster of luminous purple and cyan crystal shards in a low circular basin of midnight blue stone with facets, turquoise runes without writing, small reflections at the base.
++
+- [herbstwald](public/art/kreisel/herbstwald.webp)
+
+  > Use case: stylized-concept. Generate one original high-quality 3D toy-diorama centerpiece asset for the middle of a compact traffic roundabout in an indie game. Genuine transparent background, isolated, no sky, no canvas color, no surrounding ground beyond the object’s compact low oval base. God-view at roughly 55 degrees above the ground, looking down from the front, absolutely no yaw tilt and horizontal center axis. This object will be composited into a live Three.js game from the exact same fixed angle, keep the whole silhouette centred inside the asset, no floating props outside its low oval base, no extra shadow outside the object, avoid tall objects. Premium warm miniature game style with sculpted glossy details and soft shadows, sharp at small size. No people, road, characters, vehicles, text or labels. A single compact amber maple tree with a golden and copper canopy and a few russet leaves, surrounded by a low ring of maple roots and tiny toy mushrooms on a low mossy round base.
++
+- [vulkanhafen](public/art/kreisel/vulkanhafen.webp)
+
+  > Use case: stylized-concept. Generate one original high-quality 3D toy-diorama centerpiece asset for the middle of a compact traffic roundabout in an indie game. Genuine transparent background, isolated, no sky, no canvas color, no surrounding ground beyond the object’s compact low oval base. God-view at roughly 55 degrees above the ground, looking down from the front, absolutely no yaw tilt and horizontal center axis. This object will be composited into a live Three.js game from the exact same fixed angle, keep the whole silhouette centred inside the asset, no floating props outside its low oval base, no extra shadow outside the object, avoid tall objects. Premium warm miniature game style with sculpted glossy details and soft shadows, sharp at small size. No people, road, characters, vehicles, text or labels. A small flat rocky lava island with a low black basalt cone, a glowing orange lava tidepool in front, a couple of softly lit ember stones. Friendly and sculptural, glowing orange against charcoal edges.
++
+- [polarlichtstation](public/art/kreisel/polarlichtstation.webp)
+
+  > Use case: stylized-concept. Generate one original high-quality 3D toy-diorama centerpiece asset for the middle of a compact traffic roundabout in an indie game. Genuine transparent background, isolated, no sky, no canvas color, no surrounding ground beyond the object’s compact low oval base. God-view at roughly 55 degrees above the ground, looking down from the front, absolutely no yaw tilt and horizontal center axis. This object will be composited into a live Three.js game from the exact same fixed angle, keep the whole silhouette centred inside the asset, no floating props outside its low oval base, no extra shadow outside the object, avoid tall objects. Premium warm miniature game style with sculpted glossy details and soft shadows, sharp at small size. No people, road, characters, vehicles, text or labels. A miniature navy and mint expedition cabin with warm lit windows, two small snow-dusted conifers, blue ice crystals and flat round snow at the base. A small mint weather beacon, no sky.
++
+- [Titelbild](public/art/titelbild.webp)
+
+  > Use case: stylized-concept. Portrait 2:3 premium original 3D game key art for a playful miniature bus puzzle. A gorgeous hand-built translucent emerald garden valley with little rosy lanterns, an amber-yellow retro toy city bus with large black glass and cream stripes and a turquoise mini shuttle on a curving terracotta road leading from lower middle into a blossoming valley station; fallen petals and miniature daisies. Early evening blue fir-lined hills recede toward a luminous mint and pale gold sky, softly lit rooftops and a tiny station arch. Wide enough to crop on phones. Keep the TOP THIRD quiet in deep green-blue atmosphere with subtle shapes to read white branding, concentrate beauty, depth and bus details in the middle 45 percent, and keep the very bottom naturally dark, no lettering, no vehicles cut in half, no characters, no UI, no logo, no watermark. Crisp tactile 3D illustrated visual, believable directional light and rich playful emerald and peach color grading.
++
+</details>

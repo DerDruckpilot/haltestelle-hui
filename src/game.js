@@ -60,7 +60,7 @@ export const VEHICLES = {
   articulated: { name: 'Gelenkbus', seats: 36, cells: 4, length: 3.72, width: .89, height: .73 },
 }
 
-export const CURRENT_LAYOUT = 5
+export const CURRENT_LAYOUT = 6
 const expandedPlans = [
   [11, 7, 8, 3, 5, 1], [16, 8, 9, 4, 5, 2], [20, 9, 9, 4, 5, 2],
   [21, 9, 9, 4, 5, 2], [22, 9, 9, 5, 4, 2],
@@ -213,6 +213,8 @@ function challengePuzzle(level) {
   const types = vehicleOrder(level)
   const options = candidateBuses(level)
   const capacity = level.ringSize ?? LEGACY_RING_SIZE
+  const compact = level.layout === CURRENT_LAYOUT
+  const sample = compact ? 2 : 4
   const firstWaiting = level.plannedPlaces > 3 ? level.plannedPlaces - 1 : 0
   const total = types.reduce((sum, type) => sum + VEHICLES[type].seats, 0)
   let parking
@@ -255,7 +257,7 @@ function challengePuzzle(level) {
       waitingPassengers.push(...Array(seats).fill(color))
     } else if (late >= 0) {
       color = delayedColors[late]
-      waves.push({ color, seats: seats - 4 })
+      waves.push({ color, seats: seats - sample })
     } else {
       if (regular > 0 && regular % earlyColors.length === 0) colors = shuffled(earlyColors, random)
       color = colors[regular++ % earlyColors.length]
@@ -265,10 +267,17 @@ function challengePuzzle(level) {
       && (id * 7 + level.id * 3) % (level.id >= 21 ? 9 : 13) === 0
     return { ...spot, id, color, type, seats, mystery }
   })
+  if (compact) {
+    const line = buses.slice(firstWaiting).flatMap(bus =>
+      Array(bus.seats - (delayed.includes(bus.id) ? sample : 0)).fill(bus.color))
+    const visible = line.splice(0, capacity - sample * delayed.length)
+    for (let i = 0; i < sample * delayed.length; i++) visible.splice(5 + i * 5, 0, delayedColors[i % delayedColors.length])
+    return { ...level, buses, queue: [...visible, ...waitingPassengers, ...line] }
+  }
   const queue = regularPassengers.splice(0, capacity)
   // A few riders for each late bus are already visible. Parking all three before
   // freeing space in the ring leaves too few matching riders to fill any of them.
-  for (let i = 0; i < 12; i++) queue.splice(5 + i * (level.ringSize ? 5 : 8), 0, delayedColors[i % delayedColors.length])
+  for (let i = 0; i < sample * delayed.length; i++) queue.splice(5 + i * (level.ringSize ? 5 : 8), 0, delayedColors[i % delayedColors.length])
   queue.push(...waitingPassengers)
   for (const { color, seats } of waves) queue.push(...Array(seats).fill(color))
   queue.push(...regularPassengers)

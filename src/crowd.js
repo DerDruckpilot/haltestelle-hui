@@ -1,16 +1,14 @@
 import {
-  CatmullRomCurve3, Color, DynamicDrawUsage, InstancedMesh, MeshBasicMaterial,
-  MeshStandardMaterial, Object3D, PlaneGeometry, CanvasTexture, Vector3,
+  Color, DynamicDrawUsage, InstancedMesh, MeshBasicMaterial,
+  MeshStandardMaterial, Object3D, PlaneGeometry, CanvasTexture,
 } from 'three'
 import { COLORS } from './game.js'
 import { passengerForm } from './miniatures.js'
-import { BOARDING_SPEED, CROWD_LIMIT, FEEDER_GAP, FEEDER_SPEED, FEEDER_START, INLET_VISIBLE, inletPoints, inletPosition, ringPosition, walkAt } from './walkway.js'
+import { BOARDING_SPEED, CROWD_LIMIT, FEEDER_GAP, FEEDER_SPEED, FEEDER_START, INLET_VISIBLE, inletPosition, ringPosition, walkAt } from './walkway.js'
 
 const ink = COLORS.map(color => new Color(color.hex))
 const fabrics = ink.map(color => color.clone().multiplyScalar(.52))
 const skin = ['#f1be90', '#bd7b52', '#e1a374', '#805135'].map(color => new Color(color))
-const curves = [-1, 1].map(side => new CatmullRomCurve3(inletPoints(side).map(({ x, z }) => new Vector3(x, 0, z))))
-export const inletCurve = side => curves[side < 0 ? 0 : 1]
 
 
 class CrowdPart {
@@ -88,7 +86,7 @@ export class Crowd {
     for (let seat = 0; seat < state.ring.length; seat++) {
       const id = state.ring[seat]
       if (id < 0) continue
-      ringPosition(seat, time, this.point, state.ring.length)
+      ringPosition(seat, time, this.point, state.ring.length, this.level.district)
       this.add(id, time, true)
     }
     const elapsed = Math.max(0, time - (this.lastTime ?? time))
@@ -102,9 +100,9 @@ export class Crowd {
         const prior = this.feederDistances.get(id) ?? FEEDER_START + Math.floor(INLET_VISIBLE / 3) * FEEDER_GAP
         const distance = reset ? target : Math.max(target, prior - FEEDER_SPEED * elapsed)
         distances.set(id, distance)
-        inletPosition(side, id, distance, this.point)
+        inletPosition(side, id, distance, this.point, this.level.district)
         // The path continues beyond the top of the screen.
-        if (this.point.z > -12.10) this.add(id, time, distance > target)
+        if (this.point.z > -14.80) this.add(id, time, distance > target)
       }
     }
     this.feederDistances = distances

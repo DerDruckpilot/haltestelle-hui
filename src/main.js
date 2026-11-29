@@ -9,8 +9,9 @@ import { districtArt } from './districts.js'
 import { AVATARS, balance, buyPlace, cleared, nextLevel, placesFor, readData, writeData } from './storage.js'
 import { LEVEL_COINS, PLACE_PRICES, START_PLACES, copyTraffic, createTraffic, dispatch, freeBay, loadTraffic, serializeTraffic, settleTraffic, tickTraffic, trafficHint } from './traffic.js'
 import { Sound } from './sound.js'
-import { BAY_COUNT, SCENE_FRAME } from './walkway.js'
+import { BAY_COUNT, BAY_Z, LOT_Z, bayX, projectGround, sceneBounds } from './walkway.js'
 import './style.css'
+import './menus.css'
 
 const icons = {
   bus: Bus, play: Play, map: MapIcon, star: Star, cloud: Cloud, zap: Zap, settings: Settings2,
@@ -134,16 +135,11 @@ function iconControl(action, label, glyph, extra = '') {
   return '<button class="icon-button" type="button" data-action="' + action + '" aria-label="' + label + '" title="' + label + '" ' + extra + '>' + icon(glyph, 21) + '</button>'
 }
 
-function brand() {
-  return '<button class="brand" data-action="home" type="button" aria-label="Haltestelle Hui! Hauptmenü">' +
-    '<span class="brand-logo">' + icon('bus', 24) + '</span><span>Haltestelle <b>Hui!</b></span></button>'
-}
-
-function header() {
-  return '<header class="topbar">' + brand() + '<div class="top-actions">' +
+function accountControls() {
+  return '<div class="top-actions">' +
     '<button class="profile-button" type="button" data-action="profiles" aria-label="Profile wechseln. Aktiv: ' + escape(profile().name) + '">' +
     avatar(data.active) + '<span>' + escape(profile().name) + '</span>' + icon('chevron', 17) + '</button>' +
-    iconControl('settings', 'Einstellungen', 'settings') + '</div></header>'
+    iconControl('settings', 'Einstellungen', 'settings') + '</div>'
 }
 
 function stars(score, size = 17) {
@@ -157,70 +153,66 @@ function home() {
   const player = profile()
   const count = cleared(player)
   const active = player.run
+  const destination = LEVELS[(active?.id ?? nextLevel(player)) - 1]
+  const district = DISTRICTS[destination.district]
   const label = active && (active.undo.length || active.traffic.boarded) ? 'Weiterspielen' : count > 0 ? 'Nächste Fahrt' : 'Losspielen'
-  return header() + '<main class="home-stage"><article class="home-copy">' +
-    '<div class="game-kind"><span></span> DEIN 3D-BUS-PUZZLE</div>' +
-    '<h1>Haltestelle<br><em>Hui<span>!</span></em>' + icon('sparkles', 45, 'title-sparkle') + '</h1>' +
-    '<p>Schick die bunten Busse los und bring alle Fahrgäste ans Ziel.</p>' +
-    '<div class="home-buttons">' + control('play', label, 'play', 'primary') +
-    control('levels', 'Level wählen', 'grid') + '</div>' +
-    '<div class="home-progress">' + icon('star', 19) + '<span><strong>' + count +
-    ' von ' + LEVELS.length + '</strong> Leveln geschafft</span><div class="mini-progress" aria-hidden="true"><i style="width:' + (count / LEVELS.length * 100) +
-    '%"></i></div></div></article>' +
-    '<div class="hero" aria-label="Ein bunter 3D-Busbahnhof mit Bussen, Bäumen und Fahrgästen">' +
-    '<div class="hero-ring ring-outer"></div><div class="hero-ring ring-inner"></div>' +
-    '<span class="hero-glint glint-one">✦</span><span class="hero-glint glint-two">✦</span><span class="hero-glint glint-three">✧</span>' +
-    '<div id="world" class="world hero-world"></div><div class="hero-location">' + icon('flower-2', 16) +
-    '<span>Blumenpark</span></div></div></main>' +
-    '<footer class="home-footer"><button type="button" data-action="install">' + icon('phone', 16) + ' Auf dem iPhone installieren</button>' +
-    '<button type="button" data-action="bays">' + icon('coins', 16) + ' Stellplätze</button>' +
-    '<button type="button" data-action="rules">' + icon('help', 16) + ' So geht’s</button></footer>'
+  return '<main class="depot">' +
+    '<img class="depot-art" src="' + import.meta.env.BASE_URL + 'art/titelbild.webp" alt="" fetchpriority="high">' +
+    '<header class="depot-nav"><span class="depot-insignia" aria-hidden="true">' + icon('bus', 25) + '</span>' + accountControls() + '</header>' +
+    '<div class="depot-main"><div class="depot-title"><h1>Haltestelle <em>Hui!</em></h1></div>' +
+    '<section class="depot-departures" aria-label="Nächste Fahrt">' +
+    '<div class="departure-board" style="--destination:' + district.rim + '">' + icon(district.icon, 22) +
+    '<div><small>' + district.name + '</small><strong>' + destination.name + '</strong></div>' +
+    '<span class="departure-number" aria-label="Level ' + destination.id + '">' + destination.id + '</span></div>' +
+    '<div class="departure-actions"><button class="departure-ticket" type="button" data-action="play">' + icon('play', 21) +
+    '<span>' + label + '</span></button><button class="atlas-ticket" type="button" data-action="levels">' + icon('map', 20) +
+    '<span>Level wählen</span></button></div>' +
+    '<div class="depot-progress">' + icon('star', 18) + '<span>' + count + ' von ' + LEVELS.length + ' Leveln</span>' +
+    '<div class="mini-progress" aria-hidden="true"><i style="width:' + count / LEVELS.length * 100 + '%"></i></div></div></section></div>' +
+    '<footer class="depot-services"><button type="button" data-action="install">' + icon('phone', 18) + '<span>Installieren</span></button>' +
+    '<button type="button" data-action="bays">' + icon('coins', 18) + '<span>Stellplätze</span></button>' +
+    '<button type="button" data-action="rules">' + icon('help', 18) + '<span>So geht’s</span></button></footer></main>'
 }
 
 function levelMap() {
   const player = profile()
   const next = nextLevel(player)
-  const groups = DISTRICTS.map((district, i) => {
-    const cards = LEVELS.slice(i * 5, i * 5 + 5).map(level => {
+  const chapters = DISTRICTS.map((district, index) => {
+    const stops = LEVELS.slice(index * 5, index * 5 + 5).map(level => {
       const score = player.stars[level.id]
       const locked = level.id > next
       const status = score ? 'Geschafft' : locked ? 'Gesperrt' : 'Spielbereit'
-      return '<button class="level-card' + (!score && !locked ? ' current' : '') + '" data-action="level" data-id="' + level.id +
+      return '<button class="route-stop' + (!score && !locked ? ' current' : '') + '" data-action="level" data-id="' + level.id +
         '" type="button" aria-label="Level ' + level.id + ', ' + level.name + ', ' + status + '"' + (locked ? ' disabled' : '') + '>' +
-        '<span class="level-number">' + level.id + '</span><strong>' + level.name + '</strong>' +
-        (score ? stars(score, 13) : '<span class="level-card-state">' + icon(locked ? 'lock' : 'play', 15) + ' ' + status + '</span>') + '</button>'
+        '<span class="stop-pin">' + level.id + '</span><strong>' + level.name + '</strong>' +
+        (score ? stars(score, 11) : '<span class="stop-state">' + icon(locked ? 'lock' : 'play', 15) + '</span>') + '</button>'
     }).join('')
-    return '<section class="district" style="--district:' + district.color + ';--district-ink:' + district.ink +
-      ';--district-scene:url(' + themeArtUrl(district) + ')"><h2>' +
-      '<span>' + icon(district.icon, 23) + '</span>' + district.name + '</h2><div class="level-grid">' + cards + '</div></section>'
+    return '<section class="route-world" aria-labelledby="world-title-' + index + '" style="--route-ink:' + district.base +
+      ';--route-paper:' + district.color + ';--route-gold:' + district.rim + '">' +
+      '<img src="' + themeArtUrl(district) + '" alt="" decoding="async"' + (index > 1 ? ' loading="lazy"' : '') + '>' +
+      '<header><span class="route-crest" aria-hidden="true">' + icon(district.icon, 23) + '</span><h2 id="world-title-' + index + '">' +
+      district.name + '</h2></header><div class="route-stops">' + stops + '</div></section>'
   }).join('')
-  return header() + '<main class="level-stage">' + control('home', 'Hauptmenü', 'left', 'quiet') +
-    '<div class="map-title"><div><h1>Level wählen</h1><p>Schließe eine Fahrt ab, um die nächste freizuschalten.</p></div>' +
-    '<span class="map-score">' + icon('star', 19) + ' ' + cleared(player) + ' / ' + LEVELS.length + '</span></div>' + groups + '</main>'
+  return '<main class="atlas"><header class="atlas-nav">' + iconControl('home', 'Hauptmenü', 'left') +
+    '<h1>Fahrtrouten</h1><span class="atlas-progress">' + icon('star', 17) + ' ' + cleared(player) + ' / ' +
+    LEVELS.length + '</span></header><div class="atlas-courses">' + chapters + '</div></main>'
 }
 
 function gameScreen() {
   const district = DISTRICTS[round.level.district]
-  const frameRatio = SCENE_FRAME.width / SCENE_FRAME.height
-  const parkTop = SCENE_FRAME.plazaTop / SCENE_FRAME.height * 100
-  const parkHeight = SCENE_FRAME.plazaHeight / SCENE_FRAME.height * 100
   return '<main class="play-stage" data-speed="1">' +
-    '<header class="game-head">' + iconControl('game-levels', 'Levelübersicht', 'grid') +
-    '<span class="district-crest crest-left" aria-hidden="true">' + icon(district.icon, 23) + '</span>' +
-    '<span class="district-crest crest-right" aria-hidden="true">' + icon(district.icon, 23) + '</span>' +
-    '<div class="game-heading"><p>' + icon(district.icon, 14) + ' Level ' + round.level.id + ' · ' + district.name + '</p>' +
-    '<h1>' + round.level.name + '</h1></div>' + iconControl('pause', 'Pause', 'pause') + '</header>' +
-    '<div id="game-status" class="game-status"><span class="sr-only">Guthaben <b id="coin-balance"></b> Münzen</span>' +
-    '<span class="sr-only bay-occupancy"></span><div class="passenger-progress"><strong><b id="boarded-number"></b><span> / ' +
-    round.level.queue.length + '</span> eingestiegen</strong><div class="mini-progress" aria-hidden="true"><i></i></div></div></div>' +
-    '<section class="field" tabindex="0" aria-label="3D-Busbahnhof. Halten für doppeltes Tempo." style="--field-ratio:' + frameRatio +
-    ';--plaza-top:' + parkTop + '%;--plaza-height:' + parkHeight + '%;--plaza-scale:' + SCENE_FRAME.plazaScale + '">' +
-    '<div class="field-view">' +
+    '<section class="field" tabindex="0" aria-label="3D-Busbahnhof. Halten für doppeltes Tempo.">' +
     '<div id="world" class="world"></div><div class="field-legend"><span>Fahrgastring</span><span>Bahnsteige</span></div>' +
-    '<div id="board" class="board" aria-label="Fahrzeuge und Stellplätze"><div id="vehicle-targets"></div><div id="bay-targets"></div></div></div></section>' +
-    '<div class="game-foot"><div id="field-note" class="field-note" role="status"></div><span class="tempo-flag" aria-label="Doppeltes Tempo">' + icon('zap', 14) + ' 2×</span>' +
-    '<div class="tools"><button data-action="undo" type="button" class="tool">' + icon('undo', 20) +
-    '<span>Zurück</span></button></div></div></main>'
+    '<div id="board" class="board" aria-label="Fahrzeuge und Stellplätze"><div id="vehicle-targets"></div><div id="bay-targets"></div></div></section>' +
+    '<header class="game-head">' + iconControl('game-levels', 'Levelübersicht', 'map') +
+    '<div class="game-heading"><p>' + icon(district.icon, 14) + ' Level ' + round.level.id + '</p><h1>' + round.level.name + '</h1>' +
+    '<div id="game-status" class="game-status"><span class="sr-only">Guthaben <b id="coin-balance"></b> Münzen</span>' +
+    '<span class="sr-only bay-occupancy"></span><div class="passenger-progress">' + icon('users', 14) +
+    '<strong><b id="boarded-number"></b><span> / ' + round.level.queue.length + '</span><span class="sr-only"> eingestiegen</span></strong>' +
+    '<div class="mini-progress" aria-hidden="true"><i></i></div></div></div></div>' + iconControl('pause', 'Pause', 'pause') + '</header>' +
+    '<div class="game-foot"><div class="tools">' + iconControl('undo', 'Zurück', 'undo') + '</div>' +
+    '<div id="field-note" class="field-note" role="status"></div><span class="tempo-flag" aria-label="Doppeltes Tempo">' +
+    icon('zap', 14) + ' 2×</span></div></main>'
 }
 
 function fitGameToViewport() {
@@ -236,6 +228,7 @@ function fitGameToViewport() {
     if (screenHeight > 0) height = Math.min(height, screenHeight)
   }
   document.querySelector('.play-stage')?.style.setProperty('--game-viewport-height', Math.floor(height) + 'px')
+  if (!world) positionBoard()
 }
 
 window.addEventListener('resize', fitGameToViewport)
@@ -255,7 +248,7 @@ function mount(nextPage) {
   const district = page === 'game' ? DISTRICTS[round.level.district] : null
   if (district) {
     app.dataset.theme = district.art
-    for (const key of ['base', 'control', 'rim', 'road', 'color', 'ink', 'grade']) app.style.setProperty('--theme-' + key, district[key])
+    for (const key of ['base', 'control', 'rim', 'road', 'color', 'ink']) app.style.setProperty('--theme-' + key, district[key])
     app.style.setProperty('--theme-scene', 'url(' + themeArtUrl(district) + ')')
   } else {
     delete app.dataset.theme
@@ -263,22 +256,20 @@ function mount(nextPage) {
   }
   document.body.classList.toggle('reduced', profile().settings.reduced)
   screen.innerHTML = page === 'home' ? home() : page === 'levels' ? levelMap() : gameScreen()
-  if (page === 'levels') {
+  if (page !== 'game') {
     window.scrollTo(0, 0)
     return
   }
-  if (page === 'game') {
-    window.scrollTo(0, 0)
-    fitGameToViewport()
-    updateGame()
-    gameFrame = requestAnimationFrame(stepGame)
-  }
+  window.scrollTo(0, 0)
+  fitGameToViewport()
+  updateGame()
+  gameFrame = requestAnimationFrame(stepGame)
   const host = document.querySelector('#world')
   import('./world.js').then(async ({ loadModels, World }) => {
     const models = await loadModels()
     if (id !== renderId) return
     world = new World(host, models, {
-      level: page === 'game' ? round.level : undefined,
+      level: round.level,
       state: round?.state,
       reduceMotion: profile().settings.reduced,
       showSymbols: profile().settings.symbols,
@@ -288,8 +279,7 @@ function mount(nextPage) {
   }).catch(() => {
     if (id !== renderId) return
     host.classList.add('graphics-lost')
-    if (page === 'home') host.insertAdjacentHTML('beforeend', '<div class="hero-fallback">' + icon('bus', 165) + '</div>')
-    else round.fallback = true
+    round.fallback = true
   })
 }
 
@@ -359,16 +349,19 @@ function positionBoard(view, vehiclesChanged = true) {
   const board = document.querySelector('#board')
   if (!board || page !== 'game') return
   const { level } = round
+  const frame = sceneBounds(board.clientWidth || 1, board.clientHeight || 1)
+  const cellX = Math.min(10.8 / level.width, 1.37)
+  const cellZ = Math.min(12.2 / level.height, 1.54)
   board.classList.toggle('projected', !!view)
   for (const button of vehiclesChanged ? board.querySelectorAll('[data-bus]') : []) {
     const bus = level.buses[+button.dataset.bus]
     const step = DIRECTIONS[bus.direction]
     const back = (bus.length - 1) / 2
     const pos = view?.busBox(bus) || {
-      x: 9 + (bus.x - step.x * back + .5) * 82 / level.width,
-      y: 49 + (bus.y - step.y * back + .5) * 46.5 / level.height,
-      width: (step.x ? bus.length : 1) * 78 / level.width,
-      height: (step.y ? bus.length : 1) * 45 / level.height,
+      ...projectGround((bus.x - step.x * back - (level.width - 1) / 2) * cellX, .34,
+        LOT_Z + (bus.y - step.y * back - (level.height - 1) / 2) * cellZ, frame),
+      width: (step.x ? bus.length : 1) * cellX / frame.width * 95,
+      height: (step.y ? bus.length : 1) * cellZ / frame.height * 81,
     }
     button.style.left = toPercent(pos.x)
     button.style.top = toPercent(pos.y)
@@ -384,7 +377,7 @@ function positionBoard(view, vehiclesChanged = true) {
       point.z += .99
       point.x += .24
     }
-    const pos = point ? view.project(point) : { x: 53 + (index - (BAY_COUNT - 1) / 2) * 11.6, y: locked ? 38 : 43 }
+    const pos = point ? view.project(point) : projectGround(bayX(index) + (locked ? 0 : .24), .109, BAY_Z + (locked ? -.07 : .99), frame)
     slot.style.left = toPercent(pos.x)
     slot.style.top = toPercent(pos.y)
   }

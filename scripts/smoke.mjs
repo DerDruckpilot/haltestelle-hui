@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { chromium, devices, webkit } from 'playwright'
 import { blockers, getLevel } from '../src/game.js'
 import { createTraffic, dispatch, settleTraffic } from '../src/traffic.js'
-import { SCENE_FRAME } from '../src/walkway.js'
 
 const origin = process.env.HUI_URL || 'http://127.0.0.1:4187/'
 const level = getLevel(1)
@@ -37,15 +36,15 @@ for (const [engine, options, device, name] of launch) {
     const send = id => device.hasTouch ? bus(id).tap() : bus(id).click()
 
     await page.goto(origin)
-    await page.locator('.hero canvas').waitFor()
+    await page.locator('.depot-art').evaluate(img => img.decode())
     await page.waitForFunction(() => navigator.serviceWorker.controller?.state === 'activated')
     await button('Level wählen').click()
-    assert.equal(await page.locator('.level-card').count(), 40)
-    assert.equal(await page.locator('.level-card:enabled').count(), 1)
+    assert.equal(await page.locator('.route-stop').count(), 40)
+    assert.equal(await page.locator('.route-stop:enabled').count(), 1)
     await button(/^Level 1,/).click()
     if (device.hasTouch) await page.addStyleTag({ content: '.play-stage { --game-safe-top: 62px; --game-safe-bottom: 34px }' })
-    await page.locator('.world > canvas:not(.plaza-effects)').waitFor()
-    await page.waitForFunction(() => document.querySelector('.plaza-art')?.naturalWidth > 0)
+    await page.locator('.world > canvas').waitFor()
+    await page.locator('.world[data-centerpiece=blumenpark]').waitFor()
     assert.equal(await page.locator('[data-bus]').count(), 34)
     assert.equal(await page.locator('[data-slot]').count(), 7)
     const fit = await page.evaluate(() => {
@@ -55,17 +54,17 @@ for (const [engine, options, device, name] of launch) {
       const tools = document.querySelector('.tools').getBoundingClientRect()
       const header = document.querySelector('.game-head')
       return { viewport: innerHeight, bottom: stage.bottom, field: field.height / innerHeight, controls: tools.bottom,
-        ratio: world.width / world.height, sideGap: field.width - world.width, headerTop: header.getBoundingClientRect().top,
-        headerBottom: header.getBoundingClientRect().bottom, statusTop: document.querySelector('.game-status').getBoundingClientRect().top,
+        sideGap: field.width - world.width, top: field.top,
+        overlays: getComputedStyle(header).position === 'absolute' && getComputedStyle(document.querySelector('.game-foot')).position === 'absolute',
         headerColor: getComputedStyle(header).backgroundColor }
     })
     assert.equal(fit.bottom, fit.viewport)
-    assert.ok(fit.field > .70)
+    assert.equal(fit.field, 1)
+    assert.equal(fit.top, 0)
     assert.ok(fit.controls <= fit.viewport)
-    assert.ok(Math.abs(fit.ratio - SCENE_FRAME.width / SCENE_FRAME.height) < .001)
-    assert.equal(fit.headerTop, 0)
-    assert.equal(fit.headerBottom, fit.statusTop)
-    assert.equal(fit.headerColor, 'rgb(21, 78, 74)')
+    assert.equal(fit.sideGap, 0)
+    assert.equal(fit.overlays, true)
+    assert.equal(fit.headerColor, 'rgba(0, 0, 0, 0)')
     if (device.hasTouch) {
       assert.ok(fit.sideGap < 1)
       const reducedHeight = await page.evaluate(() => {
@@ -118,10 +117,10 @@ for (const [engine, options, device, name] of launch) {
 
     await context.setOffline(true)
     await page.reload()
-    await page.locator('.hero canvas').waitFor()
+    await page.locator('.depot-art').evaluate(img => img.decode())
     await button('Weiterspielen').click()
-    await page.locator('.world > canvas:not(.plaza-effects)').waitFor()
-    await page.waitForFunction(() => document.querySelector('.plaza-art')?.naturalWidth > 0)
+    await page.locator('.world > canvas').waitFor()
+    await page.locator('.world[data-centerpiece=blumenpark]').waitFor()
     assert.equal(await boarded(), 16)
     for (const { id } of level.buses.slice(1)) await send(id)
     await page.getByRole('heading', { name: 'Hui, alle an Bord!' }).waitFor()
@@ -145,7 +144,7 @@ for (const [engine, options, device, name] of launch) {
     await button('Nächste Fahrt').click()
     assert.equal(await page.locator('.bay-lock').count(), 3)
     await map().click()
-    assert.equal(await page.locator('.level-card:enabled').count(), 3)
+    assert.equal(await page.locator('.route-stop:enabled').count(), 3)
     await button(/^Level 1,/).click()
     assert.equal(await boarded(), 0)
     assert.equal(await page.locator('.bay-lock').count(), 3)

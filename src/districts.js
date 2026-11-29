@@ -11,3 +11,16 @@ export const DISTRICTS = [
   ({ name, icon, art, color, ink, base, control, rim, road, particle, grade, turf: control }))
 
 export const districtArt = district => 'art/' + (district.art === 'blumenpark' ? 'blumenpark-pavillon' : 'districts/' + district.art) + '.webp'
+export const districtCenter = district => 'art/kreisel/' + district.art + '.webp'
+
+// The pavement, walking lane, island, and inlay share each district's scene palette.
+export const COURSE_PALETTES = [
+  ['#a8a87c', '#567569', '#769d78', '#ffe0ad'],
+  ['#d5b785', '#44898f', '#caa979', '#eab469'],
+  ['#a8b2d2', '#667caa', '#a4b3dc', '#f3e7ff'],
+  ['#484768', '#555181', '#7268ac', '#ffe5a6'],
+  ['#425e78', '#436984', '#4f87a4', '#c2fcff'],
+  ['#b3895b', '#877257', '#8c804a', '#ffe3a4'],
+  ['#5d4b4f', '#665255', '#80524b', '#ffb278'],
+  ['#9cbfc9', '#648998', '#9fcad2', '#d9fff2'],
+]

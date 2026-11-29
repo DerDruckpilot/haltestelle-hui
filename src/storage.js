@@ -1,5 +1,5 @@
-import { CURRENT_LAYOUT, LEVELS, getLevel, restore } from './game.js'
-import { LEVEL_COINS, PLACE_PRICES, START_PLACES, createTraffic, loadTraffic, serializeTraffic } from './traffic.js'
+import { CURRENT_LAYOUT, LEVELS, getLevel } from './game.js'
+import { LEVEL_COINS, PLACE_PRICES, START_PLACES, loadTraffic, serializeTraffic } from './traffic.js'
 
 const KEY = 'haltestelle-hui.v1'
 export const AVATARS = [
@@ -55,31 +55,14 @@ export function readData(storage) {
         // Reject purchases that exceed the earned balance.
       }
       const run = source.run
-      if (!run || !Number.isInteger(run.id) || run.id < 1 || run.id > nextLevel(profile)) return
-      let layout = [1, 2, 3, 4].includes(run.layout) && run.id <= 20 ? run.layout
-        : run.layout == null && run.moves?.length && run.id <= 20 ? 1 : CURRENT_LAYOUT
-      const level = getLevel(run.id, layout)
+      if (run?.layout !== CURRENT_LAYOUT || !Number.isInteger(run.id) || run.id < 1 || run.id > nextLevel(profile)) return
+      const level = getLevel(run.id)
       const places = placesFor(profile)
-      const current = loadTraffic(level, run.traffic, places)
-      let history
-      let state
-      if (current) {
-        history = Array.isArray(run.undo) ? run.undo.slice(-level.count).map(item => loadTraffic(level, item, places)).filter(Boolean) : []
-        state = current
-      } else {
-        const moves = Array.isArray(run.moves) ? run.moves.slice(0, level.count) : []
-        const legacy = restore(level, moves)
-        if (legacy.at(-1).result === 'won') return
-        history = legacy.slice(0, -1).map(item => createTraffic(level, places, item))
-        state = createTraffic(level, places, legacy.at(-1))
-      }
-      if (state.result === 'won') return
-      if (layout !== CURRENT_LAYOUT && !state.boarded && !history.length && !state.parked.some(Boolean)) {
-        layout = CURRENT_LAYOUT
-        state = createTraffic(getLevel(run.id, layout), places)
-      }
+      const state = loadTraffic(level, run.traffic, places)
+      if (!state || state.result === 'won') return
+      const history = Array.isArray(run.undo) ? run.undo.slice(-level.count).map(item => loadTraffic(level, item, places)).filter(Boolean) : []
       profile.run = {
-        id: run.id, layout,
+        id: run.id, layout: CURRENT_LAYOUT,
         traffic: serializeTraffic(state),
         undo: history.map(serializeTraffic),
         helps: Number.isInteger(run.helps) ? Math.max(0, run.helps) : 0,
