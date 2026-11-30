@@ -1,3 +1,5 @@
+import { districtAmbience } from './ambience.js'
+
 const melodies = {
   click: [[64, .06, 0, .04]],
   drive: [[50, .13, 0, .05], [62, .15, .09, .06]],
@@ -13,16 +15,52 @@ const tune = [60, 64, 67, null, 69, 67, 64, null, 62, 65, 69, null, 71, 69, 65, 
 export class Sound {
   constructor(settings) {
     this.settings = settings
-    document.addEventListener('visibilitychange', () => {
-      if (!document.hidden && this.context) this.unlock()
-      else this.sync()
-    })
+    this.buffers = new Map()
+    this.ambientOffset = 0
+  }
+
+  setScene(district, paused, hidden) {
+    if (this.district !== district) {
+      this.stopAmbient()
+      this.ambientOffset = 0
+      this.district = district
+    }
+    const wasHidden = this.hidden
+    this.paused = paused
+    this.hidden = hidden
+    this.sync()
+    if (!this.context || this.context.state === 'closed') return
+    if (hidden && !wasHidden) this.context.suspend().catch(() => {})
+    else if (wasHidden && !hidden) this.unlock()
+  }
+
+  stopAmbient() {
+    if (!this.ambientLoop) return
+    this.ambientOffset = (this.ambientOffset + this.context.currentTime - this.ambientStarted) % this.ambientLoop.buffer.duration
+    this.ambientLoop.stop()
+    this.ambientLoop.disconnect()
+    this.ambientLoop = undefined
+  }
+
+  startAmbient() {
+    if (this.ambientLoop) return
+    if (!this.buffers.has(this.district)) {
+      if (this.buffers.size >= 3) this.buffers.delete(this.buffers.keys().next().value)
+      this.buffers.set(this.district, districtAmbience(this.context, this.district))
+    }
+    const source = this.context.createBufferSource()
+    source.buffer = this.buffers.get(this.district)
+    source.loop = true
+    source.connect(this.environment)
+    this.ambientStarted = this.context.currentTime
+    this.ambientLoop = source
+    source.start(this.ambientStarted, this.ambientOffset)
   }
 
   unlock() {
     const Audio = window.AudioContext || window.webkitAudioContext
-    const { sounds, music } = this.settings()
-    if (!Audio || (!sounds && !music)) return
+    const { sounds, music, ambient } = this.settings()
+    if (!Audio || this.hidden || (!sounds && !music && (!ambient || this.district == null))) return
     if (!this.context || this.context.state === 'closed') {
       try {
         this.context = new Audio()
@@ -31,8 +69,10 @@ export class Sound {
       }
       this.effects = this.context.createGain()
       this.music = this.context.createGain()
+      this.environment = this.context.createGain()
       this.effects.connect(this.context.destination)
       this.music.connect(this.context.destination)
+      this.environment.connect(this.context.destination)
       this.context.addEventListener('statechange', () => this.sync())
     }
     this.sync()
@@ -76,11 +116,13 @@ export class Sound {
   }
 
   sync() {
-    const { sounds, music } = this.settings()
-    const foreground = !document.hidden
+    const { sounds, music, ambient } = this.settings()
+    const foreground = !this.hidden && !document.hidden
+    const active = foreground && !this.paused
+    const environment = active && this.district != null && ambient > 0
     const session = navigator.audioSession
     if (session && this.context) {
-      const type = foreground && (sounds || music) ? 'playback' : 'auto'
+      const type = foreground && (sounds || music || environment) ? 'playback' : 'auto'
       try {
         if (session.type !== type) session.type = type
       } catch {
@@ -89,9 +131,12 @@ export class Sound {
     }
     if (this.context) {
       this.effects.gain.value = sounds && foreground ? 1 : 0
-      this.music.gain.value = music && foreground ? 1 : 0
+      this.music.gain.value = music && active ? 1 : 0
+      this.environment.gain.value = environment ? ambient / 100 * .82 : 0
+      if (environment && this.context.state === 'running') this.startAmbient()
+      else this.stopAmbient()
     }
-    if (!music || !foreground || this.context?.state !== 'running') {
+    if (!music || !active || this.context?.state !== 'running') {
       clearInterval(this.timer)
       this.timer = undefined
     } else if (!this.timer) {

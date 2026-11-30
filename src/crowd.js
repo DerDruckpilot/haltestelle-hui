@@ -1,11 +1,12 @@
 import {
-  Color, DynamicDrawUsage, InstancedMesh, MeshBasicMaterial,
+  BoxGeometry, Color, DynamicDrawUsage, InstancedMesh, MeshBasicMaterial,
   MeshStandardMaterial, Object3D, PlaneGeometry, CanvasTexture,
 } from 'three'
 import { COLORS } from './game.js'
 import { finish } from './finishes.js'
 import { behindForeground } from './foreground.js'
 import { passengerForm } from './miniatures.js'
+import { travelGroup } from './travel-groups.js'
 import { BOARDING_SPEED, CROWD_LIMIT, FEEDER_GAP, FEEDER_SPEED, FEEDER_START, INLET_VISIBLE, inletPosition, ringPosition, walkAt } from './walkway.js'
 
 const ink = COLORS.map(color => new Color(color.hex))
@@ -15,7 +16,7 @@ const skin = ['#f1be90', '#bd7b52', '#e1a374', '#805135'].map(color => new Color
 
 class CrowdPart {
   constructor(scene, geometry, material, colored = false) {
-    this.mesh = new InstancedMesh(geometry, behindForeground(material), CROWD_LIMIT * 2)
+    this.mesh = new InstancedMesh(geometry, behindForeground(material), CROWD_LIMIT * 3)
     this.mesh.instanceMatrix.setUsage(DynamicDrawUsage)
     this.mesh.frustumCulled = false
     this.mesh.count = 0
@@ -49,7 +50,31 @@ class CrowdPart {
 const forms = passengerForm()
 const shadowShape = new PlaneGeometry(1.25, .84)
 shadowShape.rotateX(-Math.PI / 2)
+const suitcaseShape = new BoxGeometry(.48, .61, .31).translate(.46, .61, -.07)
+const suitcaseTextures = []
+const stamps = ['◆', '✦', '▲', '♥', '●']
 let shadowTexture
+
+function suitcaseMaterial(mark) {
+  if (!suitcaseTextures[mark]) {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 64
+    const pen = canvas.getContext('2d')
+    pen.fillStyle = ['#ffdd8d', '#f3b5ff', '#baffdb', '#ffb4b9', '#b9eaff'][mark]
+    pen.fillRect(0, 0, 64, 64)
+    pen.strokeStyle = '#583f43'
+    pen.lineWidth = 7
+    pen.strokeRect(3.5, 3.5, 57, 57)
+    pen.fillStyle = '#583f43'
+    pen.font = 'bold 40px sans-serif'
+    pen.textAlign = 'center'
+    pen.textBaseline = 'middle'
+    pen.fillText(stamps[mark], 32, 35)
+    suitcaseTextures[mark] = new CanvasTexture(canvas)
+    suitcaseTextures[mark].colorSpace = 'srgb'
+  }
+  return new MeshBasicMaterial({ map: suitcaseTextures[mark], toneMapped: false })
+}
 
 function personShadow() {
   if (!shadowTexture) {
@@ -84,6 +109,12 @@ export class Crowd {
       shadow: new CrowdPart(scene, shadowShape, personShadow()),
     }
     this.all = Object.values(this.parts)
+    this.suitcases = new Map()
+    for (const mark of new Set([...(level.groups?.values() ?? [])].map(group => group.mark))) {
+      const part = new CrowdPart(scene, suitcaseShape, suitcaseMaterial(mark))
+      this.suitcases.set(mark, part)
+      this.all.push(part)
+    }
     this.object = new Object3D()
     this.point = {}
     this.feederDistances = new Map()
@@ -92,6 +123,7 @@ export class Crowd {
   }
 
   draw(state, reduced) {
+    this.state = state
     for (const part of this.all) part.mesh.count = 0
     const time = state.clock
     for (let seat = 0; seat < state.ring.length; seat++) {
@@ -119,8 +151,13 @@ export class Crowd {
     this.nextDistances = this.feederDistances
     this.feederDistances = distances
     this.lastTime = time
-    for (const walk of [...state.boarding, ...state.entering]) {
-      walkAt(walk.path, (time - walk.start) * ('slot' in walk ? BOARDING_SPEED : FEEDER_SPEED), this.point)
+    for (const walk of state.boarding) {
+      if (time < walk.start && walk.seat != null) ringPosition(walk.seat, time, this.point, state.ring.length, this.level.district)
+      else walkAt(walk.path, (time - walk.start) * BOARDING_SPEED, this.point)
+      this.add(walk.id, time, time < walk.start + walk.path.distance / BOARDING_SPEED)
+    }
+    for (const walk of state.entering) {
+      walkAt(walk.path, (time - walk.start) * FEEDER_SPEED, this.point)
       this.add(walk.id, time, true)
     }
     for (const part of this.all) part.commit()
@@ -151,6 +188,8 @@ export class Crowd {
     this.parts.cap.add(this.object.matrix, ink[color])
     this.parts.detail.add(this.object.matrix)
     this.parts.shoe.add(this.object.matrix)
+    const group = travelGroup(this.level, this.state, id)
+    if (group) this.suitcases.get(group.mark).add(this.object.matrix)
   }
 
   destroy() {

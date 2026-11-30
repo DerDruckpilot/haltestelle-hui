@@ -5,13 +5,17 @@ export class VehicleBatch {
     this.group = new Group()
     this.capacity = capacity
     this.batches = new Map()
+    this.transforms = new Map()
     scene.add(this.group)
   }
 
-  refresh(vehicles) {
+  refresh(vehicles, moving) {
+    this.transforms.clear()
     for (const { mesh } of this.batches.values()) mesh.count = 0
     for (const object of vehicles) {
       object.updateWorldMatrix(true, true)
+      const instances = moving.has(object) ? [] : undefined
+      if (instances) this.transforms.set(object, instances)
       object.traverse(part => {
         if (!part.isMesh) return
         const material = part.material
@@ -33,6 +37,7 @@ export class VehicleBatch {
         const index = mesh.count++
         mesh.setMatrixAt(index, part.matrixWorld)
         if (style) mesh.setColorAt(index, material.color)
+        if (instances) instances.push({ mesh, index, part })
       })
     }
     for (const { mesh } of this.batches.values()) {
@@ -40,6 +45,17 @@ export class VehicleBatch {
       if (!mesh.count) continue
       this.upload(mesh.instanceMatrix, mesh.count)
       if (mesh.instanceColor) this.upload(mesh.instanceColor, mesh.count)
+    }
+  }
+
+  updateMoving() {
+    for (const [object, instances] of this.transforms) {
+      object.updateWorldMatrix(true, true)
+      for (const { mesh, index, part } of instances) {
+        mesh.setMatrixAt(index, part.matrixWorld)
+        mesh.instanceMatrix.addUpdateRange(index * mesh.instanceMatrix.itemSize, mesh.instanceMatrix.itemSize)
+        mesh.instanceMatrix.needsUpdate = true
+      }
     }
   }
 

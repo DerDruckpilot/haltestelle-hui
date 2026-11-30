@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { blockers, busSections, closedGate, DISTRICTS, getLevel, LEVELS, mysteryHidden, onBoard, VEHICLES } from '../src/game.js'
-import { balance, buyPlace, defaults, nextLevel, placesFor, readData, writeData } from '../src/storage.js'
+import { balance, buyPlace, defaults, makeBackup, nextLevel, placesFor, readBackup, readData, writeData } from '../src/storage.js'
 import { copyTraffic, createTraffic, dispatch, freeBay, loadTraffic, serializeTraffic, settleTraffic, tickTraffic, trafficHint } from '../src/traffic.js'
 import { APRON_EDGE, BAY_COUNT, BAY_DOOR_Z, BOARDING_SPEED, FEEDER_SPEED, LOT_REAR, RING_LANES, RING_SIZE, ROUTE_VERSION, TERMINAL, boardingPath, canBoard, enteringPath, feederWalk, pathOf, projectGround, ringBoundary, ringPosition, sceneBounds } from '../src/walkway.js'
 
@@ -19,6 +19,7 @@ test('all 60 levels can be won with the planned spaces while people circulate an
       assert.equal(busSections(bus).reduce((sum, section) => sum + section.seats, 0), bus.seats)
     }
     const state = createTraffic(level, level.plannedPlaces)
+    if (id > 1) assert.ok(state.groupsEnabled && level.groups.size >= 4)
     assert.ok(level.buses.length >= 34)
     assert.ok(level.buses.filter(bus => blockers(level, state, bus).length).length / level.count >= .70)
     const next = [...state.next]
@@ -48,6 +49,69 @@ test('all 60 levels can be won with the planned spaces while people circulate an
     }
     assert.ok(state.next[0] > next[0] && state.next[1] > next[1])
   }
+})
+
+test('a travel group rejects a full pair of seats, books the same section and boards together after a reload', () => {
+  const members = [0, 4, 8]
+  const group = { mark: 1, members }
+  const level = {
+    count: 3, district: 0, groups: new Map(members.map(id => [id, group])),
+    queue: [0, 1, 1, 1, 0, 1, 1, 1, 0, 0, 0],
+    buses: [
+      { id: 0, seats: 2, color: 0, cells: [], travel: [] },
+      { id: 1, seats: 3, color: 0, cells: [], travel: [] },
+      { id: 2, seats: 6, color: 1, cells: [], travel: [] },
+    ],
+  }
+  const state = createTraffic(level)
+  state.ring[4] = -1
+  state.ring[20] = 4
+  const first = dispatch(level, state, 0)
+  state.parked[first.slot].arriving = false
+  tickTraffic(level, state, .02)
+  assert.ok(state.boarding.every(walk => !members.includes(walk.id)))
+  const second = dispatch(level, state, 1)
+  state.parked[second.slot].arriving = false
+  tickTraffic(level, state, .02)
+  const party = state.boarding.filter(walk => members.includes(walk.id))
+  assert.equal(party.length, 3)
+  assert.ok(party.some(walk => walk.start > state.clock))
+  assert.ok(party.every(walk => walk.slot === second.slot && walk.togetherAt === party[0].togetherAt))
+  assert.equal(state.parked[second.slot].reserved, 3)
+  const restored = loadTraffic(level, serializeTraffic(state), 3)
+  assert.ok(restored?.groupsEnabled)
+  const wait = party[0].togetherAt - restored.clock
+  tickTraffic(level, restored, wait - .01)
+  assert.equal(restored.parked[second.slot].left, 3)
+  assert.equal(tickTraffic(level, restored, .02).boarded, 3)
+  assert.equal(restored.parked[second.slot], null)
+  const legacy = serializeTraffic(createTraffic(level))
+  delete legacy.groupsEnabled
+  assert.equal(loadTraffic(level, legacy, 3).groupsEnabled, false)
+})
+
+test('a backup round trip preserves all three profiles, optional settings and the unfinished round', () => {
+  const data = defaults()
+  data.active = 1
+  data.profiles[0].name = 'Mara'
+  data.profiles[1].name = 'Mira'
+  data.profiles[2].name = 'Nora'
+  const player = data.profiles[1]
+  player.settings.battery = true
+  player.settings.ambient = 71
+  player.stars = { 1: 3, 2: 2, 3: 1 }
+  assert.ok(buyPlace(player))
+  const level = getLevel(4)
+  const state = createTraffic(level, 4)
+  const undo = serializeTraffic(state)
+  const move = dispatch(level, state, 0)
+  state.parked[move.slot].arriving = false
+  tickTraffic(level, state, .12)
+  player.run = { id: 4, layout: level.layout, traffic: serializeTraffic(state), undo: [undo], helps: 1 }
+  const backup = makeBackup(data)
+  assert.deepEqual(readBackup(backup), data)
+  assert.throws(() => readBackup(backup.replace('"version":1', '"version":2')), /Spielstand-Datei/)
+  assert.throws(() => readBackup(backup.replace('"upgrades":1', '"upgrades":4')), /ungültigen Spielstand/)
 })
 
 test('later levels introduce angle-specific travel, concealed cars and affordable additional bays', () => {

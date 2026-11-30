@@ -164,6 +164,15 @@ export function canBoard(point) {
   return point.z > TERMINAL.z + .67 && Math.abs(point.x) < 1.23
 }
 
+export function nextBoardingTime(seat, time, size, district = 0) {
+  const lap = walks[district].median.distance / RING_SPEED
+  const point = {}
+  for (let delay = 0; delay <= lap; delay += .075) {
+    if (canBoard(ringPosition(seat, time + delay, point, size, district))) return time + delay
+  }
+  return time + lap
+}
+
 export function boardingPath(from, slot) {
   const door = { x: bayX(slot) - .48, z: BAY_DOOR_Z }
   if (from.z >= -3.04) return pathOf([from, door])

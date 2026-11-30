@@ -1,14 +1,16 @@
 import {
   ArrowDown, ArrowDownLeft, ArrowDownRight, ArrowLeft, ArrowRight, ArrowUp, ArrowUpLeft, ArrowUpRight, Asterisk, Bus, Check, ChevronDown, ChevronLeft, ChevronRight,
-  Circle, Cloud, Coins, Diamond, Plus, Flower2, Grid2X2, Heart, Hexagon, House, Lightbulb, Lock, Moon, Square,
+  BatteryMedium, Circle, Cloud, Coins, Diamond, Download, Plus, Flower2, Grid2X2, Heart, Hexagon, House, Lightbulb, Lock, Moon, Shell, Square, Upload, Waves,
   Map as MapIcon, Music2, Pause, Play, RotateCcw, Settings2, Smartphone, Sparkles,
   Star, Sun, Triangle, Undo2, Users, Volume2, X, Zap, Wind,
 } from 'lucide'
 import { blockers, busSections, closedGate, COLORS, CURRENT_LAYOUT, DIRECTIONS, DISTRICTS, gateLabel, getLevel, LEVELS, MYSTERY_INK, mysteryHidden, onBoard, remaining, VEHICLES } from './game.js'
 import { STATION_PALETTES, districtArt, districtCenter } from './districts.js'
-import { AVATARS, balance, buyPlace, cleared, nextLevel, placesFor, readData, writeData } from './storage.js'
+import { AVATARS, balance, buyPlace, cleared, makeBackup, MAX_BACKUP_BYTES, nextLevel, placesFor, readBackup, readData, writeData } from './storage.js'
 import { LEVEL_COINS, PLACE_PRICES, START_PLACES, copyTraffic, createTraffic, dispatch, freeBay, loadTraffic, serializeTraffic, settleTraffic, tickTraffic, trafficHint } from './traffic.js'
 import { Sound } from './sound.js'
+import { LANDMARKS, landmarkStage } from './landmark-designs.js'
+import { GROUP_MARKS } from './travel-groups.js'
 import { BAY_COUNT, BAY_Z, LOT_Z, bayX, lotGrid, projectGround, sceneBounds } from './walkway.js'
 import './style.css'
 import './menus.css'
@@ -23,6 +25,7 @@ const icons = {
   4: ArrowUpRight, 5: ArrowDownRight, 6: ArrowDownLeft, 7: ArrowUpLeft,
   triangle: Triangle,
   asterisk: Asterisk, hexagon: Hexagon, moon: Moon, square: Square,
+  battery: BatteryMedium, download: Download, upload: Upload, waves: Waves, shell: Shell,
 }
 
 function icon(name, size = 22, className = '') {
@@ -70,6 +73,11 @@ let holdTimer
 let previewId
 let previewTimer
 let suppressBusClick
+let away = false
+let atlasRide
+let atlasObserver
+let pendingBackup
+let backupRequest
 
 function tempo(rate) {
   playbackRate = rate
@@ -267,8 +275,22 @@ function home() {
 function levelMap() {
   const player = profile()
   const next = nextLevel(player)
+  const ride = atlasRide?.profile === data.active && atlasRide.to === next ? atlasRide : { from: next - 1, to: next }
+  const routePosition = (id, first) => 10 + (id - first) * 20
   const chapters = DISTRICTS.map((district, index) => {
-    const stops = LEVELS.slice(index * 5, index * 5 + 5).map(level => {
+    const levels = LEVELS.slice(index * 5, index * 5 + 5)
+    const first = levels[0].id
+    const last = levels.at(-1).id
+    const visited = levels.filter(level => player.stars[level.id]).length
+    const complete = visited === levels.length
+    const nearby = index < 2 || Math.abs(index - Math.floor((next - 1) / 5)) <= 1
+    const landmark = LANDMARKS[index]
+    const arrival = ride.to >= first && ride.to <= last
+    const leaving = ride.from >= first && ride.from <= last && ride.to > last
+    const bus = arrival || leaving ? '<div class="route-bus' + (leaving ? ' leaving' : '') + '" style="--route-from:' +
+      routePosition(ride.from, first) + '%;--route-to:' + routePosition(ride.to, first) + '%;--ride-delay:' +
+      (first > 1 && ride.from === first - 1 ? '440ms' : '0ms') + '" aria-hidden="true"><span></span></div>' : ''
+    const stops = levels.map(level => {
       const score = player.stars[level.id]
       const locked = level.id > next
       const status = score ? 'Geschafft' : locked ? 'Gesperrt' : 'Spielbereit'
@@ -277,11 +299,16 @@ function levelMap() {
         '<span class="stop-pin">' + level.id + '</span><strong>' + level.name + '</strong>' +
         (score ? stars(score, 11) : '<span class="stop-state">' + icon(locked ? 'lock' : 'play', 15) + '</span>') + '</button>'
     }).join('')
-    return '<section class="route-world" aria-labelledby="world-title-' + index + '" style="--route-ink:' + district.base +
+    return '<section class="route-world" data-district="' + index + '" data-motif="' + landmark.effect + '"' +
+      (complete ? ' data-complete' : '') + (arrival ? ' data-destination' : '') + ' aria-labelledby="world-title-' + index + '" style="--route-ink:' + district.base +
       ';--route-paper:' + district.color + ';--route-gold:' + district.rim + '">' +
-      '<img src="' + themeArtUrl(district) + '" alt="" decoding="async"' + (index > 1 ? ' loading="lazy"' : '') + '>' +
+      '<img class="route-panorama" src="' + themeArtUrl(district) + '" alt="" decoding="async"' + (nearby ? '' : ' loading="lazy"') + '>' +
       '<header><span class="route-crest" aria-hidden="true">' + icon(district.icon, 23) + '</span><h2 id="world-title-' + index + '">' +
-      district.name + '</h2></header><div class="route-stops">' + stops + '</div></section>'
+      district.name + '</h2><span class="route-world-progress" aria-label="' + visited + ' von 5 Leveln geschafft">' + visited + '/5</span></header>' +
+      (complete ? '<div class="route-landmark" role="img" aria-label="' + landmark.label + '">' +
+        '<img src="' + centerArtUrl(district) + '" alt="" decoding="async"' + (nearby ? '' : ' loading="lazy"') + '><span class="landmark-emblem" aria-hidden="true">' +
+        icon(landmark.icon, 24) + '</span><i></i><i></i><i></i></div>' : '') +
+      '<div class="route-stops">' + bus + stops + '</div></section>'
   }).join('')
   return '<main class="atlas"><header class="atlas-nav">' + iconControl('home', 'Hauptmenü', 'left') +
     '<h1>Fahrtrouten</h1><span class="atlas-progress">' + icon('star', 17) + ' ' + cleared(player) + ' / ' +
@@ -295,7 +322,8 @@ function gameScreen() {
     '<div class="level-loader" role="status">' + icon(district.icon, 29) + '<strong>' + round.level.name + '</strong><span>Level wird vorbereitet …</span></div>' +
     '<section class="field" tabindex="0" aria-label="3D-Busbahnhof. Halten für doppeltes Tempo.">' +
     '<div class="park-layer"><img class="park-horizon" src="' + artwork + '" alt="" fetchpriority="high"></div>' +
-    '<div id="world" class="world"></div>' +
+    '<div id="world" class="world"></div><span class="sr-only" id="landmark-status" role="status"></span>' +
+    '<span class="landmark-fallback" aria-hidden="true">' + icon(LANDMARKS[round.level.district].icon, 28) + '</span>' +
     '<div class="field-legend"><span>Fahrgastring</span><span>Bahnsteige</span></div>' +
     '<div id="board" class="board" aria-label="Fahrzeuge und Stellplätze"><div class="route-preview"></div>' +
     '<div id="vehicle-targets"></div><div id="bay-targets"></div><div id="gate-labels"></div><div id="departure-effects" aria-hidden="true"></div></div></section>' +
@@ -306,7 +334,9 @@ function gameScreen() {
     '<strong><b id="boarded-number"></b><span> / ' + round.level.queue.length + '</span><span class="sr-only"> eingestiegen</span></strong>' +
     '<div class="mini-progress" aria-hidden="true"><i></i></div></div></div></div>' + iconControl('pause', 'Pause', 'pause') + '</header>' +
     '<div class="game-foot"><div class="tools">' + iconControl('undo', 'Zurück', 'undo') + '</div>' +
-    '<div id="field-note" class="field-note" role="status"></div><span class="tempo-flag" aria-label="Doppeltes Tempo">' +
+    '<div id="field-note" class="field-note" role="status"></div>' +
+    (round.state.groupsEnabled ? '<button class="group-guide" data-action="groups" type="button" aria-label="Reisegruppen erklären">' +
+      icon('users', 19) + '</button>' : '') + '<span class="tempo-flag" aria-label="Doppeltes Tempo">' +
     icon('zap', 14) + ' 2×</span></div></main>'
 }
 
@@ -323,6 +353,8 @@ function fitGameToViewport() {
   const bottomInset = parseFloat(getComputedStyle(stage).getPropertyValue('--game-safe-bottom')) || 0
   fieldFrame = sceneBounds(box.width, box.height, bottomInset)
   stage.style.setProperty('--panorama-depth', fieldFrame.panorama + 'px')
+  const landmarkPosition = projectGround(0, .52, -6.3, fieldFrame)
+  stage.style.setProperty('--landmark-top', toPercent(landmarkPosition.y))
   if (world) world.resize(fieldFrame)
   else positionBoard()
 }
@@ -331,13 +363,32 @@ window.addEventListener('resize', fitGameToViewport)
 window.visualViewport?.addEventListener('resize', fitGameToViewport)
 window.addEventListener('pageshow', fitGameToViewport)
 
-function mount(nextPage) {
-  if (page === 'game' && nextPage !== 'game') persistRound()
-  cancelAnimationFrame(gameFrame)
+function syncActivity() {
+  const hidden = away || document.hidden
+  const paused = hidden || Boolean(modal)
+  document.body.classList.toggle('paused-visuals', paused)
+  world?.setPaused(paused)
+  sound.setScene(page === 'game' ? round.level.district : undefined, page === 'game' && (Boolean(modal) || !round.ready), hidden)
+  const playing = page === 'game' && round.ready && !paused && round.state.result === 'playing'
+  if (playing && gameFrame == null) gameFrame = requestAnimationFrame(stepGame)
+  if (!playing) stopGameFrames()
+}
+
+function stopGameFrames() {
+  if (gameFrame != null) cancelAnimationFrame(gameFrame)
+  gameFrame = undefined
+  lastTick = 0
+}
+
+function mount(nextPage, { savePrevious = true } = {}) {
+  if (page === 'game' && nextPage !== 'game' && savePrevious) persistRound()
+  stopGameFrames()
+  atlasObserver?.disconnect()
   releaseTempo()
   clearRoute()
   lastTick = 0
   page = nextPage
+  if (page === 'game') round.ready = false
   const id = ++renderId
   world?.destroy()
   world = undefined
@@ -357,9 +408,22 @@ function mount(nextPage) {
     app.removeAttribute('style')
   }
   document.body.classList.toggle('reduced', profile().settings.reduced)
+  document.body.classList.toggle('battery', profile().settings.battery)
   screen.innerHTML = page === 'home' ? home() : page === 'levels' ? levelMap() : gameScreen()
+  syncActivity()
   if (page !== 'game') {
     window.scrollTo(0, 0)
+    if (page === 'levels') {
+      const destination = screen.querySelector('[data-destination]')
+      if (destination?.dataset.district !== '0') destination?.scrollIntoView({ block: 'center', behavior: 'instant' })
+      atlasRide = undefined
+      if ('IntersectionObserver' in window) {
+        atlasObserver = new IntersectionObserver(entries => {
+          for (const entry of entries) entry.target.toggleAttribute('data-in-view', entry.isIntersecting)
+        })
+        for (const chapter of screen.querySelectorAll('.route-world[data-complete]')) atlasObserver.observe(chapter)
+      }
+    }
     const warmNext = () => {
       if (renderId !== id) return
       prepareLevel(profile().run?.id ?? nextLevel(profile()))
@@ -384,10 +448,12 @@ function mount(nextPage) {
       centerImage,
       frame: fieldFrame,
       reduceMotion: profile().settings.reduced,
+      battery: profile().settings.battery,
       showSymbols: profile().settings.symbols,
       clockRate: () => modal || document.hidden ? 0 : playbackRate,
       onFrame: view => { if (page === 'game') positionBoard(view) },
     })
+    world.setPaused(Boolean(modal) || away || document.hidden)
     await world.firstFrame()
   }).catch(() => {
     if (id !== renderId) return
@@ -400,7 +466,8 @@ function mount(nextPage) {
     if (id !== renderId) return
     stage.removeAttribute('data-loading')
     stage.removeAttribute('aria-busy')
-    gameFrame = requestAnimationFrame(stepGame)
+    round.ready = true
+    syncActivity()
   })
 }
 
@@ -409,6 +476,7 @@ function gameText() {
   if (round.state.boarding.length) return 'Fahrgäste gehen zu ihren Fahrzeugen.'
   if (!round.history.length && round.level.plannedPlaces > round.state.places) return round.level.plannedPlaces + ' Stellplätze empfohlen.'
   if (!round.history.length && round.level.gates?.length) return 'Voller Schlüsselbus öffnet seine Schranke.'
+  if (!round.history.length && round.level.id === 2 && round.state.groupsEnabled) return 'Achte auf gleiche Kofferzeichen.'
   if (!round.history.length && round.level.id <= 4) return 'Freie Fläche halten für 2× Tempo.'
   return 'Dachpfeile zeigen die Ausfahrt.'
 }
@@ -416,6 +484,14 @@ function gameText() {
 function updateGame(vehiclesChanged = true) {
   if (page !== 'game') return
   const { level, state } = round
+  const stage = landmarkStage(state.boarded, level.queue.length)
+  const field = document.querySelector('.field')
+  if (+field.dataset.landmarkStage !== stage) {
+    field.dataset.landmarkStage = stage
+    world?.refreshLandmark(state.boarded, stage === 4)
+    if (stage > 0) document.querySelector('#landmark-status').textContent = LANDMARKS[level.district].label + '. Abschnitt ' + stage + ' von 4.'
+    else document.querySelector('#landmark-status').textContent = ''
+  }
   document.querySelector('#coin-balance').textContent = balance(profile())
   document.querySelector('.bay-occupancy').textContent = state.parked.filter(Boolean).length + '/' + state.places + ' belegt'
   document.querySelector('#boarded-number').textContent = state.boarded
@@ -535,13 +611,14 @@ function begin(id, resume = false) {
   const places = placesFor(player)
   const state = loadTraffic(level, run?.traffic, places) ?? createTraffic(level, places)
   const history = (run?.undo ?? []).map(item => loadTraffic(level, item, places)).filter(Boolean)
-  round = { level, state, history, helps: run?.helps ?? 0, wave: 0, farewells: new Map() }
+  round = { level, state, history, helps: run?.helps ?? 0, wave: 0, uiClock: 0, farewells: new Map() }
   feedback = ''
   hintId = null
   blockedIds = []
   persistRound()
   closeDialog()
   mount('game')
+  sound.unlock()
   if (state.result === 'lost') openDialog('lost')
   else if (profile().settings.reduced) resolveTraffic()
 }
@@ -552,6 +629,7 @@ function persistRound() {
   if (state.result === 'won') {
     const score = helps === 0 ? 3 : helps <= 2 ? 2 : 1
     if (round.reward == null) round.reward = player.stars[level.id] ? 0 : LEVEL_COINS
+    if (!player.stars[level.id]) atlasRide = { from: level.id, to: Math.min(level.id + 1, LEVELS.length), profile: data.active }
     player.stars[level.id] = Math.max(player.stars[level.id] || 0, score)
     round.score = score
     player.run = null
@@ -567,16 +645,22 @@ function persistRound() {
 }
 
 function stepGame(time) {
+  gameFrame = undefined
+  if (page !== 'game' || away || document.hidden || modal || !round.ready || round.state.result !== 'playing') return
   gameFrame = requestAnimationFrame(stepGame)
   const { state, level } = round
-  if (document.hidden || modal || state.result !== 'playing') {
-    lastTick = 0
-    return
-  }
   if (!lastTick) lastTick = time
   const elapsed = time - lastTick
   if (elapsed < 32) return
   lastTick = time
+  round.uiClock += elapsed
+  let expired = false
+  for (const [slot, until] of round.farewells) {
+    if (round.uiClock < until) continue
+    round.farewells.delete(slot)
+    expired = true
+  }
+  if (expired) updateGame(false)
   if (profile().settings.reduced || round.fallback || world?.contextLost) {
     if (!pendingArrivals(state) && (round.settleAfterSettings || state.boarding.length || state.entering.length)) {
       round.settleAfterSettings = false
@@ -617,7 +701,7 @@ const spectacles = [
 
 function celebrateDeparture() {
   const holder = document.querySelector('#departure-effects')
-  if (!holder || holder.childElementCount >= 2 || profile().settings.reduced || world?.quality > 0) return
+  if (!holder || holder.childElementCount >= 2 || profile().settings.reduced || profile().settings.battery || world?.quality > 0) return
   const [kind, first, second] = spectacles[round.level.district]
   const center = world?.celebrationPoint() ?? { x: 50, y: 30 }
   const effect = document.createElement('div')
@@ -631,20 +715,11 @@ function celebrateDeparture() {
       'px;--spin:' + index * 63 + 'deg;--delay:' + (index % 3) * 33 + 'ms"></i>'
   }).join('')
   holder.append(effect)
-  setTimeout(() => effect.remove(), 1300)
+  effect.lastChild.addEventListener('animationend', () => effect.remove(), { once: true })
 }
 
 function departureBanners(departures) {
-  const current = round
-  for (const { slot } of departures) {
-    const ticket = {}
-    current.farewells.set(slot, ticket)
-    setTimeout(() => {
-      if (round !== current || current.farewells.get(slot) !== ticket) return
-      current.farewells.delete(slot)
-      if (page === 'game') updateGame(false)
-    }, 1550)
-  }
+  for (const { slot } of departures) round.farewells.set(slot, round.uiClock + 1550)
 }
 
 function handleTraffic(events) {
@@ -827,14 +902,22 @@ function unlockBay() {
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && page === 'game') persistRound()
+  syncActivity()
 })
 window.addEventListener('pagehide', () => {
+  away = true
   if (page === 'game') persistRound()
+  syncActivity()
+})
+window.addEventListener('pageshow', () => {
+  away = false
+  syncActivity()
 })
 
 const preferenceRows = [
   ['sounds', 'Spielgeräusche', 'Busse, Tipps und Jingles', 'volume'],
   ['music', 'Musik', 'Eine leise Melodie zum Spielen', 'music'],
+  ['battery', 'Akkumodus', 'Bis zu 30 Bilder pro Sekunde, weniger Effekte', 'battery'],
   ['symbols', 'Symbole auf Bussen', 'Farben zusätzlich an Formen erkennen', 'diamond'],
   ...(typeof navigator.vibrate === 'function' ? [['haptics', 'Vibration', 'Kurzer Impuls beim Einsteigen', 'zap']] : []),
   ['reduced', 'Weniger Bewegung', 'Kurze Übergänge und ruhigeres Spiel', 'wind'],
@@ -860,7 +943,30 @@ function dialogContent(type) {
       '<div class="preferences">' + preferenceRows.map(([key, name, description, glyph]) =>
         '<label class="preference">' + icon(glyph, 22) + '<span><strong>' + name + '</strong><small>' + description +
         '</small></span><input type="checkbox" data-setting="' + key + '"' + (profile().settings[key] ? ' checked' : '') +
-        '><i class="switch" aria-hidden="true"></i></label>').join('') + '</div>'
+        '><i class="switch" aria-hidden="true"></i></label>').join('') + '<label class="volume-preference" for="ambient-volume">' +
+        '<span>' + icon('waves', 22) + '<strong>Umgebungsgeräusche</strong><output for="ambient-volume" aria-hidden="true">' + profile().settings.ambient + '%</output></span>' +
+        '<input id="ambient-volume" type="range" min="0" max="100" step="1" value="' + profile().settings.ambient + '">' +
+        '</label></div><div class="dialog-buttons">' + control('transfer', 'Spielstände übertragen', 'download') + '</div>'
+  }
+  if (type === 'transfer') {
+    return titleBlock('Spielstände übertragen', 'Sichere alle drei Profile in einer Datei oder öffne eine zuvor exportierte Datei.', 'download') +
+      '<div class="dialog-buttons">' + control('export-save', 'Datei exportieren', 'download', 'primary') +
+      '<label class="button secondary file-button">' + icon('upload') + '<span>Datei auswählen</span>' +
+      '<input type="file" id="backup-file" accept=".json,application/json" aria-label="Spielstand-Datei auswählen"></label></div>' +
+      '<p class="transfer-feedback" role="status"></p>'
+  }
+  if (type === 'import-confirm') {
+    return titleBlock('Spielstände übernehmen?', 'Die Datei ersetzt alle drei Spielstände auf diesem Gerät. Du kannst deine bisherigen Spielstände vorher exportieren.', 'upload', 'gold') +
+      '<ul class="backup-summary">' + pendingBackup.profiles.map((player, index) =>
+        '<li>' + avatar(index) + '<strong>' + escape(player.name) + '</strong><span>' + cleared(player) + ' / ' + LEVELS.length + ' Level</span></li>').join('') +
+      '</ul><div class="dialog-buttons">' + control('export-save', 'Aktuellen Spielstand exportieren', 'download') +
+      control('import-save', 'Alle drei Profile ersetzen', 'check', 'primary') + '</div><p class="transfer-feedback" role="status"></p>'
+  }
+  if (type === 'groups') {
+    return titleBlock('Reisegruppen', 'Fahrgäste mit demselben Kofferzeichen gehören zusammen.', 'users', 'gold') +
+      '<div class="group-marks" aria-hidden="true">' + GROUP_MARKS.map(mark => '<span>' + icon(mark, 20) + '</span>').join('') +
+      '</div><ol class="dialog-steps"><li>Alle Mitglieder müssen im Kreisel sein.</li><li>Ein passender Bus braucht genug freie Plätze im selben Abteil.</li>' +
+      '<li>Die Gruppe steigt gemeinsam ein. Ist der Bus zu voll, wartet sie auf den nächsten.</li></ol>'
   }
   if (type === 'bays') {
     const player = profile()
@@ -906,6 +1012,7 @@ function dialogContent(type) {
   return titleBlock('So geht’s', 'Alle Fahrgäste sollen mitfahren.', 'help', 'gold') +
     '<ol class="dialog-steps"><li>Tippe auf ein Fahrzeug mit freier Ausfahrt. Solange Stellplätze frei sind, kannst du mehrere nacheinander losschicken. Der Dachpfeil zeigt seine Richtung. Schwarze Fahrzeuge zeigen ihre Farbe, sobald der Weg frei ist.</li>' +
     '<li>Fahrgäste biegen vom unteren Rundlauf zu einem passenden freien Sitz ab.</li>' +
+    '<li>Fahrgäste mit gleichem Kofferzeichen fahren zusammen. Halte im gleichen Abteil Platz für die ganze Reisegruppe frei.</li>' +
     '<li>Am Stellplatz steht, wie viele Fahrgäste fehlen. Für spätere Fahrten kannst du weitere Plätze mit Münzen freischalten.</li>' +
     '<li>Halte ein Fahrzeug gedrückt, um seine Ausfahrt und blockierende Fahrzeuge oder Schranken zu sehen.</li>' +
     '<li>Ein markierter Bus öffnet seine Schranke erst bei der Abfahrt. Zweifarbige Gelenkbusse fahren los, sobald beide Hälften voll sind.</li>' +
@@ -917,6 +1024,11 @@ function openDialog(type) {
   releaseTempo()
   if (!dialog.open) focusBeforeDialog = document.activeElement
   modal = type
+  if (type !== 'import-confirm') {
+    pendingBackup = undefined
+    backupRequest = undefined
+  }
+  syncActivity()
   if (type === 'won') {
     const next = round.level.id + 1
     whenIdle(() => { if (modal === 'won') prepareLevel(next) })
@@ -931,11 +1043,16 @@ function openDialog(type) {
 function closeDialog() {
   if (dialog.open) dialog.close()
   modal = undefined
+  pendingBackup = undefined
+  backupRequest = undefined
+  syncActivity()
   if (focusBeforeDialog?.isConnected) focusBeforeDialog.focus({ preventScroll: true })
 }
 
 function dismiss() {
-  if (modal === 'settings' && settingsReturn === 'pause') {
+  if (modal === 'import-confirm') openDialog('transfer')
+  else if (modal === 'transfer') openDialog('settings')
+  else if (modal === 'settings' && settingsReturn === 'pause') {
     settingsReturn = undefined
     openDialog('pause')
   } else if (modal === 'bays' && page === 'game' && round.state.result === 'lost') {
@@ -951,8 +1068,72 @@ dialog.addEventListener('cancel', event => {
   dismiss()
 })
 
+function exportSave() {
+  if (page === 'game') persistRound()
+  const blob = new Blob([makeBackup(data)], { type: 'application/json' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.download = 'Haltestelle-Hui-' + new Date().toISOString().slice(0, 10) + '.json'
+  link.href = url
+  document.body.append(link)
+  link.click()
+  link.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 30_000)
+  const message = dialog.querySelector('.transfer-feedback')
+  if (message) message.textContent = 'Spielstand-Datei erstellt.'
+}
+
+async function chooseBackup(file) {
+  if (!file) return
+  const request = Symbol()
+  backupRequest = request
+  const isCurrent = () => modal === 'transfer' && backupRequest === request
+  try {
+    if (file.size > MAX_BACKUP_BYTES) throw new Error('Die Datei ist zu groß.')
+    const raw = await file.text()
+    if (!isCurrent()) return
+    pendingBackup = readBackup(raw)
+    openDialog('import-confirm')
+  } catch (error) {
+    if (isCurrent()) {
+      const message = error instanceof SyntaxError ? 'Das ist keine gültige Spielstand-Datei.' : error.message
+      dialog.querySelector('.transfer-feedback').textContent = message || 'Die Datei konnte nicht gelesen werden.'
+    }
+  }
+}
+
+function applyBackup() {
+  if (!pendingBackup) return
+  if (!writeData(pendingBackup)) {
+    dialog.querySelector('.transfer-feedback').textContent = 'Der Browser konnte die Datei nicht übernehmen. Dein bisheriger Spielstand ist noch da.'
+    return
+  }
+  Object.assign(data, pendingBackup)
+  atlasRide = undefined
+  settingsReturn = undefined
+  mount('home', { savePrevious: false })
+  closeDialog()
+  notice('Alle drei Profile wurden übernommen.')
+}
+
+app.addEventListener('input', ({ target }) => {
+  if (target.id !== 'ambient-volume') return
+  profile().settings.ambient = +target.value
+  target.previousElementSibling.querySelector('output').textContent = target.value + '%'
+  sound.sync()
+})
+
 app.addEventListener('change', event => {
   const { target } = event
+  if (target.id === 'backup-file') {
+    chooseBackup(target.files[0])
+    target.value = ''
+    return
+  }
+  if (target.id === 'ambient-volume') {
+    save()
+    return
+  }
   if (target.dataset.setting) {
     const settings = profile().settings
     settings[target.dataset.setting] = target.checked
@@ -960,6 +1141,10 @@ app.addEventListener('change', event => {
     save()
     sound.play('click')
     sound.sync()
+    if (target.dataset.setting === 'battery') {
+      document.body.classList.toggle('battery', settings.battery)
+      world?.setBattery(settings.battery)
+    }
     if (target.dataset.setting === 'symbols' || target.dataset.setting === 'reduced') {
       if (page === 'game') {
         for (const bay of round.state.parked) if (bay) bay.arriving = false
@@ -1026,7 +1211,15 @@ app.addEventListener('click', event => {
     case 'profiles':
     case 'install':
     case 'rules':
+    case 'groups':
+    case 'transfer':
       openDialog(action)
+      break
+    case 'export-save':
+      exportSave()
+      break
+    case 'import-save':
+      applyBackup()
       break
     case 'settings':
       settingsReturn = modal === 'pause' ? 'pause' : undefined

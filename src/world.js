@@ -9,6 +9,7 @@ import { toyVehicle } from './miniatures.js'
 export { warmVehicleForms } from './miniatures.js'
 import { Crowd } from './crowd.js'
 import { PlazaEffects } from './plaza-effects.js'
+import { Landmark } from './landmarks.js'
 import { behindForeground, foregroundMask } from './foreground.js'
 import { VehicleBatch } from './vehicle-batch.js'
 import { APRON_EDGE, BAY_ANGLE, BAY_COUNT, BAY_DOOR_Z, BAY_Z, DRIVE_LANE_Z, LOT_FRONT, LOT_REAR, LOT_SIDE_X, LOT_Z, SCENE_FRAME, TERMINAL, bayX, feederWalk, lotGrid, ringBoundary, walkAt } from './walkway.js'
@@ -593,15 +594,17 @@ function barrier(width) {
 }
 
 export class World {
-  constructor(host, { level, state, frame, centerImage, reduceMotion = false, showSymbols = true, onFrame, clockRate = () => 1 }) {
+  constructor(host, { level, state, frame, centerImage, reduceMotion = false, battery = false, showSymbols = true, onFrame, clockRate = () => 1 }) {
     this.host = host
     this.level = level
     this.reduceMotion = reduceMotion
+    this.battery = battery
     this.showSymbols = showSymbols
     this.onFrame = onFrame
     this.clockRate = clockRate
     this.preparing = true
     this.quality = 0
+    this.animations = new Set()
     this.scene = sceneFor(level.district)
     this.stationScene = sceneFor(level.district)
     this.renderer = sharedRenderer()
@@ -613,6 +616,8 @@ export class World {
       event.preventDefault()
       this.host.classList.add('graphics-lost')
       this.contextLost = true
+      this.stopFrames()
+      this.finishAnimations()
     }, graphicsEvent)
     this.renderer.domElement.addEventListener('webglcontextrestored', () => {
       this.host.classList.remove('graphics-lost')
@@ -629,7 +634,7 @@ export class World {
     this.scenery = new T.Group()
     this.station = new T.Group()
     this.bays = new T.Group()
-    this.scene.add(this.scenery, this.buses, this.platforms, this.bays)
+    this.scene.add(this.scenery, this.bays)
     this.stationScene.add(this.station)
     if (this.renderer.extensions.has('EXT_color_buffer_float')) {
       this.stationLayer = stationLayer()
@@ -640,6 +645,7 @@ export class World {
     this.busMeshes = new Map()
     this.parkedMeshes = new Map()
     this.driving = new Map()
+    this.departing = new Set()
     this.bumping = new Set()
     this.parkingQueue = Promise.resolve()
     this.vehicleBatch = new VehicleBatch(this.scene, level.count + BAY_COUNT)
@@ -678,6 +684,7 @@ export class World {
       sculpture.material.map = texture
     }
     this.scene.add(sculpture)
+    this.landmark = new Landmark(this.scene, level.district, sculpture.position.z)
     this.effects = new PlazaEffects(this.scene, district, level.district)
     this.crowd = new Crowd(this.scene, level)
     this.doorLights = Array.from({ length: BAY_COUNT }, (_, i) => {
@@ -702,7 +709,8 @@ export class World {
     this.foreground.material.uniforms.cutoff.value = frame.panorama / height
     this.crowd.maxX = this.camera.right + .25
     this.extent = { width, height }
-    this.resizeBuffer()
+    if (this.paused) this.bufferDirty = true
+    else this.resizeBuffer()
     this.render()
     this.onFrame?.(this)
   }
@@ -717,6 +725,7 @@ export class World {
       this.stationLayer.target.setSize(this.renderer.domElement.width, this.renderer.domElement.height)
       this.stationDirty = true
     }
+    this.bufferDirty = false
   }
 
   sampleQuality(time) {
@@ -728,7 +737,7 @@ export class World {
       return
     }
     this.frameCount = (this.frameCount ?? 0) + 1
-    this.frameTime = (this.frameTime ?? 0) + Math.min(delta, 180)
+    this.frameTime = (this.frameTime ?? 0) + Math.min(delta, 440)
     if (this.frameCount < 38 && this.frameTime < 1100) return
     const average = this.frameTime / this.frameCount
     this.frameCount = 0
@@ -750,6 +759,18 @@ export class World {
   }
 
   drawScene() {
+    if (this.bufferDirty) this.resizeBuffer()
+    if (this.vehicleLayoutDirty) this.rebuildVehicleBatch()
+    else this.vehicleBatch.updateMoving()
+    if (this.crowdDirty) {
+      const state = this.crowdState
+      this.crowd.draw(state, this.reduceMotion)
+      this.effects.draw(state.clock, this.reduceMotion || this.battery || this.quality > 0)
+      for (const light of this.doorLights) light.visible = !this.reduceMotion && state.clock < (light.userData.until ?? 0)
+      this.crowdDirty = false
+    }
+    if (this.crowdState) this.landmark.update(this.boarded ?? this.crowdState.boarded, this.level.queue.length,
+      this.crowdState.clock, !this.reduceMotion && !this.battery && this.quality === 0 && this.crowdState.result === 'playing')
     if (this.stationDirty) {
       this.renderer.setRenderTarget(this.stationLayer.target)
       this.renderer.render(this.stationScene, this.camera)
@@ -760,33 +781,90 @@ export class World {
   }
 
   render() {
-    if (this.preparing || this.contextLost || this.disposed || this.drawFrame) return
-    this.drawFrame = requestAnimationFrame(time => {
-      this.drawFrame = undefined
-      if (!this.contextLost) {
-        this.sampleQuality(time)
-        this.drawScene()
+    this.dirty = true
+    this.scheduleFrame()
+  }
+
+  scheduleFrame() {
+    if (this.paused || this.preparing || this.contextLost || this.disposed || this.drawFrame != null) return
+    this.drawFrame = requestAnimationFrame(this.runFrame)
+  }
+
+  runFrame = time => {
+    this.drawFrame = undefined
+    const delta = Math.min(1000, Math.max(0, time - (this.animationTime ?? time))) * this.clockRate()
+    this.animationTime = time
+    if (delta && this.animations.size) {
+      for (const animation of this.animations) {
+        animation.elapsed += delta
+        const progress = Math.min(1, animation.elapsed / animation.duration)
+        animation.draw(progress)
+        if (progress === 1) {
+          this.animations.delete(animation)
+          animation.resolve()
+        }
       }
-    })
+      this.dirty = true
+    }
+    const due = this.nextDrawTime ?? time
+    if (this.dirty && (!this.battery || time >= due - 1)) {
+      this.dirty = false
+      const interval = 1000 / 30
+      this.nextDrawTime = (time - due > interval ? time : due) + interval
+      this.sampleQuality(time)
+      this.drawScene()
+    }
+    if (this.animations.size || this.dirty) this.scheduleFrame()
+    else this.animationTime = undefined
+  }
+
+  stopFrames() {
+    if (this.drawFrame != null) cancelAnimationFrame(this.drawFrame)
+    this.drawFrame = undefined
+    this.animationTime = undefined
+    this.nextDrawTime = undefined
+    this.lastFrameTime = undefined
+    this.frameCount = this.frameTime = 0
+  }
+
+  setPaused(paused) {
+    if (this.paused === paused) return
+    this.paused = paused
+    if (paused) this.stopFrames()
+    else if (this.dirty || this.animations.size) this.scheduleFrame()
+  }
+
+  setBattery(enabled) {
+    if (this.battery === enabled) return
+    this.battery = enabled
+    this.nextDrawTime = undefined
+    this.crowdDirty = true
+    this.render()
+  }
+
+  refreshLandmark(boarded, present = false) {
+    this.boarded = boarded
+    if (present && !this.paused && !this.preparing && !this.contextLost) this.drawScene()
+    else this.render()
   }
 
   async firstFrame() {
     if (!this.contextLost) {
+      this.rebuildVehicleBatch()
       if (this.stationLayer) await this.renderer.compileAsync(this.stationScene, this.camera)
       await this.renderer.compileAsync(this.scene, this.camera)
     }
     if (this.disposed) return
     this.preparing = false
     if (this.contextLost) return
-    this.drawScene()
+    if (!document.hidden) this.drawScene()
     if (this.centerTexture) this.host.dataset.centerpiece = DISTRICTS[this.level.district].art
   }
 
   paintCrowd(state) {
-    if (!this.crowd || this.contextLost) return
-    this.crowd.draw(state, this.reduceMotion)
-    this.effects?.draw(state.clock, this.reduceMotion || this.quality > 0)
-    for (const light of this.doorLights) light.visible = !this.reduceMotion && state.clock < (light.userData.until ?? 0)
+    this.crowdState = state
+    this.boarded = state.boarded
+    this.crowdDirty = true
     this.render()
   }
 
@@ -955,17 +1033,17 @@ export class World {
 
   refreshVehicles() {
     if (this.disposed) return
-    const stationary = []
-    for (const [id, object] of this.busMeshes) {
-      object.visible = this.driving.has(id) || this.bumping.has(id)
-      if (!object.visible) stationary.push(object)
-    }
-    for (const object of this.parkedMeshes.values()) {
-      object.visible = false
-      stationary.push(object)
-    }
-    this.vehicleBatch.refresh(stationary)
+    this.vehicleLayoutDirty = true
     this.render()
+  }
+
+  rebuildVehicleBatch() {
+    const moving = new Set(this.departing)
+    for (const [id, object] of this.busMeshes) {
+      if (this.driving.has(id) || this.bumping.has(id)) moving.add(object)
+    }
+    this.vehicleBatch.refresh([...this.busMeshes.values(), ...this.parkedMeshes.values(), ...this.departing], moving)
+    this.vehicleLayoutDirty = false
   }
 
   async slide(bus, slotIndex) {
@@ -1031,7 +1109,8 @@ export class World {
     const object = this.parkedMeshes.get(id)
     if (!object || this.reduceMotion || this.contextLost) return
     this.parkedMeshes.delete(id)
-    object.visible = true
+    this.departing.add(object)
+    this.refreshVehicles()
     const from = object.position.clone()
     const exit = (slot < 3 ? -1 : 1) * (this.camera.right + 1.6)
     const road = new T.Vector3(from.x + Math.tan(BAY_ANGLE) * (DRIVE_LANE_Z - from.z), from.y, DRIVE_LANE_Z)
@@ -1041,7 +1120,11 @@ export class World {
       object.position.copy(path.getPoint(progress))
       const tangent = path.getTangent(progress)
       object.rotation.y = Math.atan2(tangent.x, tangent.z)
-    })).finally(() => object.removeFromParent())
+    })).finally(() => {
+      this.departing.delete(object)
+      object.removeFromParent()
+      this.refreshVehicles()
+    })
   }
 
   async bump(bus) {
@@ -1064,31 +1147,22 @@ export class World {
   }
 
   animate(duration, draw) {
+    if (this.disposed || this.contextLost) return Promise.resolve()
     return new Promise(resolve => {
-      let previous = performance.now()
-      let elapsed = 0
-      const step = time => {
-        if (this.disposed || this.contextLost) return resolve()
-        const delta = Math.max(0, Math.min(1000, time - previous)) * this.clockRate()
-        previous = time
-        if (!delta) {
-          requestAnimationFrame(step)
-          return
-        }
-        elapsed += delta
-        const progress = Math.min(1, elapsed / duration)
-        draw(progress)
-        this.render()
-        if (progress === 1) resolve()
-        else requestAnimationFrame(step)
-      }
-      requestAnimationFrame(step)
+      this.animations.add({ elapsed: 0, duration, draw, resolve })
+      this.scheduleFrame()
     })
+  }
+
+  finishAnimations() {
+    for (const animation of this.animations) animation.resolve()
+    this.animations.clear()
   }
 
   destroy() {
     this.disposed = true
-    cancelAnimationFrame(this.drawFrame)
+    this.stopFrames()
+    this.finishAnimations()
     this.graphicsEvents.abort()
     this.crowd?.destroy()
     this.vehicleBatch.destroy()
@@ -1112,5 +1186,6 @@ export class World {
     this.centerTexture?.dispose()
     this.centerpiece?.material.dispose()
     this.effects?.destroy()
+    this.landmark.destroy()
   }
 }

@@ -10,6 +10,8 @@ Haltestelle Hui! ist ein eigenständiges 3D-Bus-Puzzle auf Deutsch. Es hat 60 Le
 
 Spielstände und Einstellungen bleiben im jeweiligen Browser beziehungsweise in der installierten Web-App. Jede Spieladresse hat ihren eigenen Speicher. Version 1.8 übernimmt Profilnamen, abgeschlossene Level, Sterne, Münzen, Stellplätze und Einstellungen. Angefangene Fahrten aus älteren Versionen starten mit dem neuen Rundlauf von vorn. Die [bisherige Spieladresse](https://haltestelle-hui.creamy-mint-9630.chatgpt.site) bleibt ebenfalls erreichbar.
 
+Unter **Einstellungen → Spielstände übertragen** lässt sich eine JSON-Datei mit allen drei Profilen exportieren. Sie enthält auch laufende Fahrten, freigeschaltete Stellplätze und Einstellungen. Auf einem anderen Gerät öffnest du die Datei im selben Menü. Eine Vorschau zeigt die enthaltenen Profile. Das Spiel ersetzt die vorhandenen Daten erst nach deiner Bestätigung.
+
 ## So geht’s
 
 - Ein Fahrzeug fährt in Richtung seines Dachpfeils, wenn der Weg frei ist. Beim Antippen reserviert es seinen Stellplatz. Weitere Fahrzeuge können gleichzeitig losfahren, solange Stellplätze frei sind. Die Anzeige „…“ markiert ankommende Fahrzeuge. Manche fahren schräg. Verdeckte Fahrzeuge zeigen ihre Farbe erst bei freier Ausfahrt.
@@ -20,8 +22,11 @@ Spielstände und Einstellungen bleiben im jeweiligen Browser beziehungsweise in 
 - Halte ein Fahrzeug gedrückt, um seine Ausfahrt und die Hindernisse auf dem Weg zu sehen.
 - Ab Level 41 öffnet ein Schlüsselbus seine Schranke, sobald er voll abfährt. Der Buchstabe auf dem Dach gehört zur gleich beschrifteten Schranke.
 - Ein zweifarbiger Gelenkbus hat zwei Abteile mit je 18 Plätzen. Beide Abteile müssen voll sein. Das Haltestellenschild zeigt die fehlenden Fahrgäste pro Farbe mit ihrem Symbol.
+- Ab Level 2 reisen manche Fahrgäste in Gruppen. Koffer mit demselben Zeichen gehören zusammen. Eine Gruppe steigt erst ein, wenn alle im Kreisel sind und im selben Abteil genug Plätze frei sind. Bereits begonnene Fahrten aus Version 1.13 laufen mit ihren bisherigen Regeln weiter.
+- Nach jedem Viertel der Fahrt verändert sich das Wahrzeichen im Kreisel. Auf der Weltkarte fährt der Bus zum nächsten Halt. Wenn alle fünf Level einer Welt gelöst sind, wird ihr Wahrzeichen auf der Karte lebendig.
 - Beim Einsteigen gibt es einen Lichtimpuls und je nach Einstellung einen Ton. Browser mit Vibration API können außerdem kurz vibrieren.
 - Spielgeräusche und Musik lassen sich pro Profil getrennt schalten. Der erste Tipp aktiviert den Audiokontext. Auf unterstützten iPhones behandelt die App aktiviertes Spielaudio als Medienwiedergabe.
+- Die zwölf Umgebungsgeräusche haben einen eigenen Lautstärkeregler. Im Akkumodus zeichnet die App bis zu 30 Bilder pro Sekunde und reduziert Umgebungsanimationen. Beim Pausieren bleibt das letzte Spielfeldbild stehen. Beim Wechsel zu einer anderen App ruhen Spiel und Ton bis zur Rückkehr.
 - Jedes Profil startet mit drei Stellplätzen. Ein erstmals gelöstes Level bringt 40 Münzen. Über **Pause → Stellplätze** oder einen gesperrten Stellplatz kannst du vier weitere Plätze für 80, 140, 220 und 320 Münzen freischalten. Ab Level 26 sind vier Stellplätze vorgesehen, ab Level 36 fünf, ab Level 41 sechs und ab Level 51 sieben.
 - Sind alle Stellplätze blockiert, hilft **Zurück**. **Pause → Tipp** markiert einen sinnvollen Zug. Es gibt kein Zeitlimit.
 
@@ -38,6 +43,12 @@ npm run preview -- --port 4187
 ```
 
 Der Offline-Modus ist im Produktions-Build aktiv. Für die Browserprüfungen bei laufender Vorschau `npx playwright install chromium webkit` und `npm run test:browser` ausführen. Zum Hosten den Inhalt von `dist/` über HTTPS bereitstellen. Auch Unterverzeichnisse werden von Build, Manifest und Service Worker unterstützt.
+
+Der Service Worker prüft die Dateirevisionen. Ein Update verwendet unveränderte Dateien aus dem vorhandenen Offline-Cache. Die neue Version wird erst aktiv, wenn alle benötigten Dateien vorliegen.
+
+Vor einer Veröffentlichung `npm run check:release` ausführen. Die Prüfung baut die PWA, testet den Offline-Updatepfad und spielt die neue Weltkarten-, Ton-, Pause- und Spielstandlogik im Browser durch. Der Belastungstest öffnet Level 60 im iPhone-Hochformat und lässt vier Fahrzeuge gleichzeitig losfahren. Er misst Ladezeit, gezeichnete WebGL-Bilder sowie die Dauer langsamer Frames im Chromium-Softwarerenderer. Hardware und Browser beeinflussen die Werte.
+
+Mit `HUI_PERF_REPORT=level-60-performance.json npm run test:performance` lässt sich ein Lauf als JSON speichern. Für einen Vergleich auf demselben Rechner kann `HUI_PERF_BASELINE` auf einen früheren Bericht zeigen. `HUI_PERF_DIST` wählt bei Bedarf ein anderes Build-Verzeichnis.
 
 ## Themenwelten der Level 41–60
 

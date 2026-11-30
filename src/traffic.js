@@ -1,5 +1,6 @@
 import { blockers, busSections, closedGate, onBoard, remaining } from './game.js'
-import { BAY_COUNT, BOARDING_SPEED, FEEDER_SPEED, RING_SIZE, ROUTE_VERSION, boardingPath, canBoard, enteringPath, mergeIn, pathOf, ringPosition } from './walkway.js'
+import { travelGroup } from './travel-groups.js'
+import { BAY_COUNT, BOARDING_SPEED, FEEDER_SPEED, RING_SIZE, ROUTE_VERSION, boardingPath, canBoard, enteringPath, mergeIn, nextBoardingTime, pathOf, ringPosition } from './walkway.js'
 
 export const START_PLACES = 3
 export const PLACE_PRICES = [80, 140, 220, 320]
@@ -21,7 +22,8 @@ export function createTraffic(level, places = START_PLACES, legacy) {
     mask: legacy?.mask ?? (1n << BigInt(level.count)) - 1n,
     boarded, places: openLimit(Math.max(places, prior.length)), parked, ring, clock: 0,
     next: [boarded + size, boarded + size + 1],
-    boarding: [], entering: [], openedGates: 0, result: 'playing', routeVersion: ROUTE_VERSION,
+    boarding: [], entering: [], openedGates: 0, groupsEnabled: !legacy && Boolean(level.groups?.size),
+    result: 'playing', routeVersion: ROUTE_VERSION,
   }
 }
 
@@ -53,11 +55,36 @@ function nextSide(level, state, seat) {
 }
 
 const available = bay => bay && !bay.arriving && bay.left > bay.reserved
-function seatSection(level, bay, color) {
+function seatSection(level, bay, color, seats) {
   if (!available(bay)) return -1
-  if (!bay.leftBySection) return level.buses[bay.id].color === color ? 0 : -1
+  if (!bay.leftBySection) return level.buses[bay.id].color === color && bay.left - bay.reserved >= seats ? 0 : -1
   return level.buses[bay.id].sections.findIndex((section, index) =>
-    section.color === color && bay.leftBySection[index] > bay.reservedBySection[index])
+    section.color === color && bay.leftBySection[index] - bay.reservedBySection[index] >= seats)
+}
+
+function groupSeats(level, state, id, seat) {
+  return travelGroup(level, state, id)?.members.map(rider => state.ring.indexOf(rider)) ?? [seat]
+}
+
+function bookGroup(level, state, seats, slot, section, merging) {
+  const { clock, ring } = state
+  const { district } = level
+  const bay = state.parked[slot]
+  bay.reserved += seats.length
+  if (bay.reservedBySection) bay.reservedBySection[section] += seats.length
+  const walks = seats.map(seat => {
+    const start = nextBoardingTime(seat, clock, ring.length, district)
+    const path = boardingPath(ringPosition(seat, start, {}, ring.length, district), slot)
+    const id = ring[seat]
+    ring[seat] = noRider
+    if (start > clock) merging.add(seat)
+    return { id, slot, section, start, path, ...(seats.length > 1 && { seat }) }
+  })
+  if (walks.length > 1) {
+    const togetherAt = Math.max(...walks.map(walk => walk.start + walk.path.distance / BOARDING_SPEED))
+    for (const walk of walks) walk.togetherAt = togetherAt
+  }
+  state.boarding.push(...walks)
 }
 
 function boardPassenger(level, state, events, slot, section, booked) {
@@ -83,7 +110,11 @@ function status(level, state) {
   const emptyBay = freeBay(state) >= 0 && state.mask !== 0n
   if (emptyBay && !(level.gates?.length)) return 'playing'
   if (state.boarding.length || state.entering.length || state.parked.some(bay => bay?.arriving)) return 'playing'
-  if (state.ring.some(id => id !== noRider && state.parked.some(bay => seatSection(level, bay, level.queue[id]) >= 0))) return 'playing'
+  if (state.ring.some((id, seat) => {
+    if (id === noRider) return false
+    const seats = groupSeats(level, state, id, seat)
+    return !seats.includes(noRider) && state.parked.some(bay => seatSection(level, bay, level.queue[id], seats.length) >= 0)
+  })) return 'playing'
   if (state.ring.includes(noRider) && state.next.some(id => id < level.queue.length)) return 'playing'
   if (emptyBay && remaining(level, state).some(bus => !closedGate(level, state, bus) && !blockers(level, state, bus).length)) return 'playing'
   return 'lost'
@@ -95,9 +126,11 @@ export function tickTraffic(level, state, elapsed) {
   const events = { boarded: 0, departures: [], boardingSlots: [] }
   let changed = false
   const onTheWay = []
+  const merging = new Set()
   for (const walk of state.boarding) {
-    if (!arrived(walk, state.clock, BOARDING_SPEED)) {
+    if (state.clock < (walk.togetherAt ?? walk.start + walk.path.distance / BOARDING_SPEED)) {
       onTheWay.push(walk)
+      if (walk.seat != null && walk.start > state.clock) merging.add(walk.seat)
       continue
     }
     boardPassenger(level, state, events, walk.slot, walk.section ?? 0, true)
@@ -106,7 +139,6 @@ export function tickTraffic(level, state, elapsed) {
   }
   state.boarding = onTheWay
 
-  const merging = new Set()
   state.entering = state.entering.filter(walk => {
     if (arrived(walk, state.clock, FEEDER_SPEED)) {
       state.ring[walk.seat] = walk.id
@@ -126,15 +158,13 @@ export function tickTraffic(level, state, elapsed) {
       if (id !== noRider && ready) {
         ringPosition(seat, state.clock, point, state.ring.length, level.district)
         if (!canBoard(point)) continue
+        const seats = groupSeats(level, state, id, seat)
+        if (seats.includes(noRider)) continue
         const color = level.queue[id]
-        const slot = state.parked.findIndex(bay => seatSection(level, bay, color) >= 0)
+        const room = bay => seatSection(level, bay, color, seats.length)
+        const slot = state.parked.findIndex(bay => room(bay) >= 0)
         if (slot < 0) continue
-        const bay = state.parked[slot]
-        const section = seatSection(level, bay, color)
-        bay.reserved++
-        if (bay.reservedBySection) bay.reservedBySection[section]++
-        state.boarding.push({ id, slot, section, start: state.clock, path: boardingPath(point, slot) })
-        state.ring[seat] = noRider
+        bookGroup(level, state, seats, slot, room(state.parked[slot]), merging)
         changed = true
       } else if (id === noRider && feed && !merging.has(seat)) {
         const side = nextSide(level, state, seat)
@@ -184,11 +214,17 @@ export function settleTraffic(level, state) {
         state.next[side] += 2
         changing = true
       }
-      const color = level.queue[state.ring[seat]]
-      const slot = state.parked.findIndex(bay => seatSection(level, bay, color) >= 0)
+      const id = state.ring[seat]
+      const seats = groupSeats(level, state, id, seat)
+      if (seats.includes(noRider)) continue
+      const room = bay => seatSection(level, bay, level.queue[id], seats.length)
+      const slot = state.parked.findIndex(bay => room(bay) >= 0)
       if (slot < 0) continue
-      state.ring[seat] = noRider
-      boardPassenger(level, state, events, slot, seatSection(level, state.parked[slot], color), false)
+      const section = room(state.parked[slot])
+      for (const memberSeat of seats) {
+        state.ring[memberSeat] = noRider
+        boardPassenger(level, state, events, slot, section, false)
+      }
       changing = true
     }
   } while (changing)
@@ -225,7 +261,8 @@ export function serializeTraffic(state) {
 
 export function loadTraffic(level, saved, places) {
   const size = ringCapacity(level)
-  if (!saved || ![5, 6, ROUTE_VERSION].includes(saved.routeVersion) || !/^\d+$/.test(saved.mask) || !Array.isArray(saved.ring) || saved.ring.length !== size ||
+  if (!saved || ![5, 6, ROUTE_VERSION].includes(saved.routeVersion) || typeof saved.mask !== 'string' || saved.mask.length > Math.ceil(level.count * .302) ||
+      !/^\d+$/.test(saved.mask) || !Array.isArray(saved.ring) || saved.ring.length !== size ||
       !Array.isArray(saved.parked) || saved.parked.length !== BAY_COUNT || !Array.isArray(saved.next) ||
       saved.next.length !== 2 || !Array.isArray(saved.boarding) || !Array.isArray(saved.entering) ||
       !Number.isFinite(saved.clock) || saved.clock < 0 ||
@@ -260,7 +297,22 @@ export function loadTraffic(level, saved, places) {
         bay.leftBySection.reduce((sum, value) => sum + value, 0) !== bay.left ||
         bay.reservedBySection.reduce((sum, value) => sum + value, 0) !== bay.reserved) return null
   }
-  const state = copyTraffic({ ...saved, mask, openedGates })
+  const state = copyTraffic({ ...saved, mask, openedGates, groupsEnabled: saved.groupsEnabled === true && Boolean(level.groups?.size) })
+  const reservedSeats = new Set(state.entering.map(walk => walk.seat))
+  for (const walk of state.boarding) {
+    const group = travelGroup(level, state, walk.id)
+    if (!group) {
+      if (walk.seat != null || walk.togetherAt != null) return null
+      continue
+    }
+    if (!Number.isInteger(walk.seat) || walk.seat < 0 || walk.seat >= size ||
+        !Number.isFinite(walk.togetherAt) || walk.togetherAt < walk.start || walk.togetherAt > saved.clock + 50 ||
+        !group.members.every(id => state.boarding.some(member => member.id === id && member.slot === walk.slot && member.togetherAt === walk.togetherAt))) return null
+    if (walk.start > state.clock) {
+      if (state.ring[walk.seat] !== noRider || reservedSeats.has(walk.seat)) return null
+      reservedSeats.add(walk.seat)
+    }
+  }
   const parkedIds = new Set()
   for (let slot = 0; slot < state.parked.length; slot++) {
     const bay = state.parked[slot]

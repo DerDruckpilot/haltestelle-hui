@@ -1,4 +1,5 @@
 import { LEGACY_RING_SIZE, RING_SIZE } from './walkway.js'
+import { withTravelGroups } from './travel-groups.js'
 export { DISTRICTS } from './districts.js'
 
 export const COLORS = [
@@ -402,7 +403,10 @@ export function getLevel(id, layout = CURRENT_LAYOUT) {
   const metadata = ([null, originalLevels, expandedLevels, challengeLevels, denseLevels][layout] ?? LEVELS)[id - 1]
   if (!metadata) throw new RangeError('Unbekanntes Level')
   const key = metadata.layout + ':' + id
-  if (!puzzles.has(key)) puzzles.set(key, makePuzzle(metadata))
+  if (!puzzles.has(key)) {
+    const level = makePuzzle(metadata)
+    puzzles.set(key, layout === CURRENT_LAYOUT ? withTravelGroups(level) : level)
+  }
   return puzzles.get(key)
 }
 
