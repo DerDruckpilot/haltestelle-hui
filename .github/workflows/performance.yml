@@ -1,0 +1,32 @@
+name: Spiel- und Performance-Check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run check:release
+        env:
+          HUI_PERF_REPORT: level-60-performance.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: level-60-performance
+          path: level-60-performance.json
+          if-no-files-found: ignore
