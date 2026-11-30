@@ -22,7 +22,10 @@ Unter **Einstellungen → Spielstände übertragen** lässt sich eine JSON-Datei
 - Halte ein Fahrzeug gedrückt, um seine Ausfahrt und die Hindernisse auf dem Weg zu sehen.
 - Ab Level 41 öffnet ein Schlüsselbus seine Schranke, sobald er voll abfährt. Der Buchstabe auf dem Dach gehört zur gleich beschrifteten Schranke.
 - Ein zweifarbiger Gelenkbus hat zwei Abteile mit je 18 Plätzen. Beide Abteile müssen voll sein. Das Haltestellenschild zeigt die fehlenden Fahrgäste pro Farbe mit ihrem Symbol.
-- Ab Level 2 reisen manche Fahrgäste in Gruppen. Koffer mit demselben Zeichen gehören zusammen. Eine Gruppe steigt erst ein, wenn alle im Kreisel sind und im selben Abteil genug Plätze frei sind. Bereits begonnene Fahrten aus Version 1.13 laufen mit ihren bisherigen Regeln weiter.
+- Ab Level 2 reisen manche Fahrgäste in Gruppen. Koffer mit demselben Zeichen gehören zusammen. Eine Gruppe steigt erst ein, wenn alle im Kreisel sind und im selben Abteil genug Plätze frei sind. Die Fahrgastaufstellung wird beim Start einer Fahrt festgelegt.
+- Stehen mehrere passende Fahrzeuge bereit, steigen die Fahrgäste zuerst in das mit den wenigsten noch verfügbaren Plätzen. Für Reisegruppen müssen genug Plätze im selben farblich passenden Abteil frei sein.
+- Im Hauptmenü unter **Lernfahrten** kannst du Schlüsselbusse, Reisegruppen und zweifarbige Gelenkbusse in drei kleinen Rätseln üben. Abgeschlossene Übungen werden im eigenen Profil markiert.
+- Reisegruppen winken beim Aufbruch zum Fahrzeug. An den Zuläufen schauen manche wartenden Figuren auf ihre Uhr oder halten nach ihrem Bus Ausschau. Jede Welt hat eigene Fahrzeugformen, etwa Sonnendächer in der Wüstenoase und Bullaugen im Korallenreich.
 - Nach jedem Viertel der Fahrt verändert sich das Wahrzeichen im Kreisel. Auf der Weltkarte fährt der Bus zum nächsten Halt. Wenn alle fünf Level einer Welt gelöst sind, wird ihr Wahrzeichen auf der Karte lebendig.
 - Beim Einsteigen gibt es einen Lichtimpuls und je nach Einstellung einen Ton. Browser mit Vibration API können außerdem kurz vibrieren.
 - Spielgeräusche und Musik lassen sich pro Profil getrennt schalten. Der erste Tipp aktiviert den Audiokontext. Auf unterstützten iPhones behandelt die App aktiviertes Spielaudio als Medienwiedergabe.

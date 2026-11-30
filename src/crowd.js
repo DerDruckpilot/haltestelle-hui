@@ -5,7 +5,7 @@ import {
 import { COLORS } from './game.js'
 import { finish } from './finishes.js'
 import { behindForeground } from './foreground.js'
-import { passengerForm } from './miniatures.js'
+import { passengerForm, PASSENGER_SHOULDER } from './miniatures.js'
 import { travelGroup } from './travel-groups.js'
 import { BOARDING_SPEED, CROWD_LIMIT, FEEDER_GAP, FEEDER_SPEED, FEEDER_START, INLET_VISIBLE, inletPosition, ringPosition, walkAt } from './walkway.js'
 
@@ -99,16 +99,22 @@ export class Crowd {
     const cloth = () => new MeshStandardMaterial({ map: fabric, roughness: .84 })
     const solid = color => new MeshStandardMaterial({ color, roughness: .68 })
     this.parts = {
-      shirt: new CrowdPart(scene, forms.shirt, cloth(), true),
+      shirt: new CrowdPart(scene, forms.shirtRest, cloth(), true),
       pants: new CrowdPart(scene, forms.pants, cloth(), true),
-      skin: new CrowdPart(scene, forms.skin, solid('#ffffff'), true),
+      skin: new CrowdPart(scene, forms.skinRest, solid('#ffffff'), true),
       hair: new CrowdPart(scene, forms.hair, solid('#49342b')),
       cap: new CrowdPart(scene, forms.cap, cloth(), true),
       detail: new CrowdPart(scene, forms.detail, solid('#ded9c8')),
       shoe: new CrowdPart(scene, forms.shoe, solid('#232a3b')),
       shadow: new CrowdPart(scene, shadowShape, personShadow()),
+      shirtPose: new CrowdPart(scene, forms.shirt, cloth(), true),
+      skinPose: new CrowdPart(scene, forms.skin, solid('#ffffff'), true),
+      sleeve: new CrowdPart(scene, forms.sleeve, cloth(), true),
+      hand: new CrowdPart(scene, forms.hand, solid('#ffffff'), true),
+      watch: new CrowdPart(scene, forms.watch, solid('#eaddab')),
     }
     this.all = Object.values(this.parts)
+    this.poseParts = [this.parts.shirtPose, this.parts.skinPose, this.parts.sleeve, this.parts.hand, this.parts.watch]
     this.suitcases = new Map()
     for (const mark of new Set([...(level.groups?.values() ?? [])].map(group => group.mark))) {
       const part = new CrowdPart(scene, suitcaseShape, suitcaseMaterial(mark))
@@ -116,14 +122,19 @@ export class Crowd {
       this.all.push(part)
     }
     this.object = new Object3D()
+    this.arm = new Object3D()
+    this.arm.position.set(...PASSENGER_SHOULDER)
+    this.object.add(this.arm)
+    this.waves = new Map()
     this.point = {}
     this.feederDistances = new Map()
     this.nextDistances = new Map()
     this.maxX = Infinity
   }
 
-  draw(state, reduced) {
+  draw(state, reduced, gestures) {
     this.state = state
+    this.gestures = gestures
     for (const part of this.all) part.mesh.count = 0
     const time = state.clock
     for (let seat = 0; seat < state.ring.length; seat++) {
@@ -151,6 +162,14 @@ export class Crowd {
     this.nextDistances = this.feederDistances
     this.feederDistances = distances
     this.lastTime = time
+    this.waves.clear()
+    if (gestures) {
+      for (const walk of state.boarding) {
+        if (walk.togetherAt == null) continue
+        const group = travelGroup(this.level, state, walk.id)
+        this.waves.set(group, Math.min(this.waves.get(group) ?? time, walk.start))
+      }
+    }
     for (const walk of state.boarding) {
       if (time < walk.start && walk.seat != null) ringPosition(walk.seat, time, this.point, state.ring.length, this.level.district)
       else walkAt(walk.path, (time - walk.start) * BOARDING_SPEED, this.point)
@@ -161,6 +180,7 @@ export class Crowd {
       this.add(walk.id, time, true)
     }
     for (const part of this.all) part.commit()
+    for (const pose of this.poseParts) pose.mesh.visible = pose.mesh.count > 0
   }
 
   add(id, time, moving) {
@@ -168,6 +188,14 @@ export class Crowd {
     const color = this.level.queue[id]
     const walk = moving ? Math.sin(time * 10 + id * .91) * .020 : 0
     const size = id % 4 === 0 ? .327 : .307
+    const group = travelGroup(this.level, this.state, id)
+    const wave = time - (this.waves.get(group) ?? -Infinity)
+    const wait = this.gestures && !moving && id % 11 === 0 ? (time + id * .81) % 12 : Infinity
+    const watching = wait < 1.5 && id % 2 === 0
+    const looking = wait < 1.5 && !watching
+    const waving = wave >= 0 && wave < 1.15
+    const posed = waving || watching || looking
+    const ease = wait < 1.5 ? Math.sin(wait / 1.5 * Math.PI) : 0
     if (this.parts.shadow.mesh.visible) {
       this.object.position.set(this.point.x + .036, .107, this.point.z + .091)
       this.object.rotation.set(0, 0, 0)
@@ -177,19 +205,27 @@ export class Crowd {
     }
     this.object.position.set(this.point.x, .11 + walk, this.point.z)
     this.object.rotation.x = 0
-    this.object.rotation.y = this.point.yaw
+    this.object.rotation.y = this.point.yaw + (looking ? .48 * ease : watching ? -.25 * ease : 0)
     this.object.rotation.z = moving ? .038 * Math.sin(time * 10 + id) : 0
     this.object.scale.setScalar(size)
     this.object.updateMatrix()
-    this.parts.skin.add(this.object.matrix, skin[id % skin.length])
-    this.parts.shirt.add(this.object.matrix, ink[color])
+    this.parts[posed ? 'skinPose' : 'skin'].add(this.object.matrix, skin[id % skin.length])
+    this.parts[posed ? 'shirtPose' : 'shirt'].add(this.object.matrix, ink[color])
     this.parts.pants.add(this.object.matrix, fabrics[color])
     this.parts.hair.add(this.object.matrix)
     this.parts.cap.add(this.object.matrix, ink[color])
     this.parts.detail.add(this.object.matrix)
     this.parts.shoe.add(this.object.matrix)
-    const group = travelGroup(this.level, this.state, id)
     if (group) this.suitcases.get(group.mark).add(this.object.matrix)
+    if (posed) {
+      const lift = waving ? Math.min(1, wave * 8, (1.15 - wave) * 6) : ease
+      this.arm.rotation.set((waving ? .32 : watching ? 1.62 : 1.8) * lift, 0,
+        (waving ? 2.45 + Math.sin(wave * 18) * .29 : watching ? .56 : 1.10) * lift)
+      this.arm.updateWorldMatrix(true, false)
+      this.parts.sleeve.add(this.arm.matrixWorld, ink[color])
+      this.parts.hand.add(this.arm.matrixWorld, skin[id % skin.length])
+      if (watching) this.parts.watch.add(this.arm.matrixWorld)
+    }
   }
 
   destroy() {

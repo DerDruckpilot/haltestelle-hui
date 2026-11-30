@@ -145,7 +145,7 @@ const shuffled = (list, random) => {
   return copy
 }
 
-function placement(level, x, y, direction, length) {
+export function placement(level, x, y, direction, length) {
   const step = DIRECTIONS[direction]
   const inside = (col, row) => col >= 0 && col < level.width && row >= 0 && row < level.height
   const cells = []

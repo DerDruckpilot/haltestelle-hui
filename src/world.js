@@ -102,10 +102,10 @@ function arrowShape() {
   return shapeGeometry
 }
 
-function vehicle(color, length, width, showSymbols, type, height, backColor) {
+function vehicle(color, length, width, showSymbols, type, height, district, backColor) {
   const shell = new T.Group()
   const palette = COLORS[color] ?? MYSTERY_INK
-  shell.add(toyVehicle(type, color, width / VEHICLES[type].width, backColor))
+  shell.add(toyVehicle(type, color, width / VEHICLES[type].width, district, backColor))
   const y = height + .018
   const roofZ = type === 'van' ? length * .095 : -.03
   const shadowArrow = add(shell, geometry('roof-arrow', arrowShape), paint(palette.dark), 0, y + .015, roofZ + .023)
@@ -731,7 +731,7 @@ export class World {
   sampleQuality(time) {
     const delta = time - (this.lastFrameTime ?? time)
     this.lastFrameTime = time
-    if (delta <= 0 || delta > 1800 || !this.clockRate() || this.reduceMotion) {
+    if (delta <= 0 || delta > 5000 || !this.clockRate() || this.reduceMotion) {
       this.frameCount = 0
       this.frameTime = 0
       return
@@ -764,7 +764,7 @@ export class World {
     else this.vehicleBatch.updateMoving()
     if (this.crowdDirty) {
       const state = this.crowdState
-      this.crowd.draw(state, this.reduceMotion)
+      this.crowd.draw(state, this.reduceMotion, !this.reduceMotion && !this.battery && this.quality === 0)
       this.effects.draw(state.clock, this.reduceMotion || this.battery || this.quality > 0)
       for (const light of this.doorLights) light.visible = !this.reduceMotion && state.clock < (light.userData.until ?? 0)
       this.crowdDirty = false
@@ -971,7 +971,7 @@ export class World {
   platformVehicle(bus, slot) {
     const { type } = this.dimensions(bus)
     const { length, width, height } = modelSize(type, PARKED_SCALE[type])
-    const parked = vehicle(bus.color, length, width, this.showSymbols, type, height, bus.sections?.[1].color)
+    const parked = vehicle(bus.color, length, width, this.showSymbols, type, height, this.level.district, bus.sections?.[1].color)
     parked.position.copy(this.slotPoint(slot))
     parked.rotation.y = BAY_ANGLE
     this.platforms.add(parked)
@@ -1003,7 +1003,7 @@ export class World {
       }
       if (present && !object) {
         const { length, width, height, type } = this.dimensions(bus)
-        const busMesh = vehicle(hidden ? MYSTERY_COLOR : bus.color, length, width, this.showSymbols, type, height,
+        const busMesh = vehicle(hidden ? MYSTERY_COLOR : bus.color, length, width, this.showSymbols, type, height, this.level.district,
           hidden ? undefined : bus.sections?.[1].color)
         busMesh.position.copy(this.center(bus))
         busMesh.rotation.y = this.heading(bus)

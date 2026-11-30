@@ -1,5 +1,6 @@
 import { CURRENT_LAYOUT, LEVELS, getLevel } from './game.js'
 import { LEVEL_COINS, PLACE_PRICES, START_PLACES, loadTraffic, serializeTraffic } from './traffic.js'
+import { LESSONS } from './lessons.js'
 
 const KEY = 'haltestelle-hui.v1'
 const BACKUP_FORMAT = 'haltestelle-hui-backup'
@@ -17,7 +18,7 @@ const settings = () => ({
 })
 
 export function defaults() {
-  return { active: 0, profiles: AVATARS.map(({ name }) => ({ name, settings: settings(), stars: {}, upgrades: 0, run: null })) }
+  return { active: 0, profiles: AVATARS.map(({ name }) => ({ name, settings: settings(), stars: {}, lessons: {}, upgrades: 0, run: null })) }
 }
 
 export const cleared = profile => Object.keys(profile.stars).length
@@ -47,6 +48,9 @@ function normalize(saved) {
       if (typeof profile.settings[key] === 'boolean' && typeof source.settings?.[key] === 'boolean') profile.settings[key] = source.settings[key]
     }
     if (Number.isInteger(source.settings?.ambient)) profile.settings.ambient = Math.max(0, Math.min(100, source.settings.ambient))
+    for (const { lesson } of LESSONS) {
+      if (source.lessons?.[lesson] === true) profile.lessons[lesson] = true
+    }
     for (const { id } of LEVELS) {
       const score = source.stars?.[id]
       if (![1, 2, 3].includes(score)) break

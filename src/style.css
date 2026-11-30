@@ -326,6 +326,18 @@ body[data-page='game'] #screen { min-height: 0; }
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+.lesson-tip {
+  margin: 5px auto 0;
+  max-width: 28ch;
+  padding: 4px 8px;
+  color: var(--theme-color);
+  background: color-mix(in srgb, var(--theme-base) 89%, transparent);
+  border: 1px solid color-mix(in srgb, var(--theme-rim) 75%, transparent);
+  border-radius: 9px;
+  font-size: clamp(.68rem, 2.6vw, .81rem);
+  font-weight: 820;
+  line-height: 1.18;
+}
 .game-status {
   width: max-content;
   margin: 4px auto 0;

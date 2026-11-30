@@ -62,6 +62,20 @@ function seatSection(level, bay, color, seats) {
     section.color === color && bay.leftBySection[index] - bay.reservedBySection[index] >= seats)
 }
 
+function matchingBay(level, state, color, seats) {
+  let best
+  let fewest = Infinity
+  for (let slot = 0; slot < state.parked.length; slot++) {
+    const bay = state.parked[slot]
+    if (!available(bay) || bay.left - bay.reserved >= fewest) continue
+    const section = seatSection(level, bay, color, seats)
+    if (section < 0) continue
+    fewest = bay.left - bay.reserved
+    best = { slot, section }
+  }
+  return best
+}
+
 function groupSeats(level, state, id, seat) {
   return travelGroup(level, state, id)?.members.map(rider => state.ring.indexOf(rider)) ?? [seat]
 }
@@ -161,10 +175,9 @@ export function tickTraffic(level, state, elapsed) {
         const seats = groupSeats(level, state, id, seat)
         if (seats.includes(noRider)) continue
         const color = level.queue[id]
-        const room = bay => seatSection(level, bay, color, seats.length)
-        const slot = state.parked.findIndex(bay => room(bay) >= 0)
-        if (slot < 0) continue
-        bookGroup(level, state, seats, slot, room(state.parked[slot]), merging)
+        const match = matchingBay(level, state, color, seats.length)
+        if (!match) continue
+        bookGroup(level, state, seats, match.slot, match.section, merging)
         changed = true
       } else if (id === noRider && feed && !merging.has(seat)) {
         const side = nextSide(level, state, seat)
@@ -217,13 +230,11 @@ export function settleTraffic(level, state) {
       const id = state.ring[seat]
       const seats = groupSeats(level, state, id, seat)
       if (seats.includes(noRider)) continue
-      const room = bay => seatSection(level, bay, level.queue[id], seats.length)
-      const slot = state.parked.findIndex(bay => room(bay) >= 0)
-      if (slot < 0) continue
-      const section = room(state.parked[slot])
+      const match = matchingBay(level, state, level.queue[id], seats.length)
+      if (!match) continue
       for (const memberSeat of seats) {
         state.ring[memberSeat] = noRider
-        boardPassenger(level, state, events, slot, section, false)
+        boardPassenger(level, state, events, match.slot, match.section, false)
       }
       changing = true
     }

@@ -1,6 +1,6 @@
 import {
   ArrowDown, ArrowDownLeft, ArrowDownRight, ArrowLeft, ArrowRight, ArrowUp, ArrowUpLeft, ArrowUpRight, Asterisk, Bus, Check, ChevronDown, ChevronLeft, ChevronRight,
-  BatteryMedium, Circle, Cloud, Coins, Diamond, Download, Plus, Flower2, Grid2X2, Heart, Hexagon, House, Lightbulb, Lock, Moon, Shell, Square, Upload, Waves,
+  BatteryMedium, BookOpen, Circle, Cloud, Coins, Diamond, Download, Plus, Flower2, Grid2X2, Heart, Hexagon, House, Lightbulb, Lock, Moon, Shell, Square, Upload, Waves,
   Map as MapIcon, Music2, Pause, Play, RotateCcw, Settings2, Smartphone, Sparkles,
   Star, Sun, Triangle, Undo2, Users, Volume2, X, Zap, Wind,
 } from 'lucide'
@@ -11,6 +11,7 @@ import { LEVEL_COINS, PLACE_PRICES, START_PLACES, copyTraffic, createTraffic, di
 import { Sound } from './sound.js'
 import { LANDMARKS, landmarkStage } from './landmark-designs.js'
 import { GROUP_MARKS } from './travel-groups.js'
+import { LESSONS, lessonInstruction, lessonTraffic } from './lessons.js'
 import { BAY_COUNT, BAY_Z, LOT_Z, bayX, lotGrid, projectGround, sceneBounds } from './walkway.js'
 import './style.css'
 import './menus.css'
@@ -26,6 +27,7 @@ const icons = {
   triangle: Triangle,
   asterisk: Asterisk, hexagon: Hexagon, moon: Moon, square: Square,
   battery: BatteryMedium, download: Download, upload: Upload, waves: Waves, shell: Shell,
+  book: BookOpen,
 }
 
 function icon(name, size = 22, className = '') {
@@ -177,7 +179,7 @@ function prepareLevel(id) {
   const district = DISTRICTS[LEVELS[id - 1].district]
   const promise = Promise.all([loadGameRenderer(), decodeArtwork(themeArtUrl(district)), decodeArtwork(centerArtUrl(district))]).then(([renderer]) => {
     const level = getLevel(id)
-    renderer.warmVehicleForms(new Set(level.buses.map(bus => bus.type)))
+    renderer.warmVehicleForms(new Set(level.buses.map(bus => bus.type)), level.district)
   })
   preparedLevel = { id, promise }
   promise.catch(() => { if (preparedLevel?.promise === promise) preparedLevel = undefined })
@@ -269,6 +271,7 @@ function home() {
     '<div class="mini-progress" aria-hidden="true"><i style="width:' + count / LEVELS.length * 100 + '%"></i></div></div></section></div>' +
     '<footer class="depot-services"><button type="button" data-action="install">' + icon('phone', 18) + '<span>Installieren</span></button>' +
     '<button type="button" data-action="bays">' + icon('coins', 18) + '<span>Stellplätze</span></button>' +
+    '<button type="button" data-action="lessons">' + icon('book', 18) + '<span>Lernfahrten</span></button>' +
     '<button type="button" data-action="rules">' + icon('help', 18) + '<span>So geht’s</span></button></footer></main>'
 }
 
@@ -317,8 +320,9 @@ function levelMap() {
 
 function gameScreen() {
   const district = DISTRICTS[round.level.district]
+  const lesson = round.level.lesson
   const artwork = themeArtUrl(district)
-  return '<main class="play-stage" data-speed="1" data-loading aria-busy="true">' +
+  return '<main class="play-stage" data-speed="1" data-loading aria-busy="true"' + (lesson ? ' data-lesson="' + lesson + '"' : '') + '>' +
     '<div class="level-loader" role="status">' + icon(district.icon, 29) + '<strong>' + round.level.name + '</strong><span>Level wird vorbereitet …</span></div>' +
     '<section class="field" tabindex="0" aria-label="3D-Busbahnhof. Halten für doppeltes Tempo.">' +
     '<div class="park-layer"><img class="park-horizon" src="' + artwork + '" alt="" fetchpriority="high"></div>' +
@@ -327,12 +331,14 @@ function gameScreen() {
     '<div class="field-legend"><span>Fahrgastring</span><span>Bahnsteige</span></div>' +
     '<div id="board" class="board" aria-label="Fahrzeuge und Stellplätze"><div class="route-preview"></div>' +
     '<div id="vehicle-targets"></div><div id="bay-targets"></div><div id="gate-labels"></div><div id="departure-effects" aria-hidden="true"></div></div></section>' +
-    '<header class="game-head">' + iconControl('game-levels', 'Levelübersicht', 'map') +
-    '<div class="game-heading"><p>' + icon(district.icon, 14) + ' Level ' + round.level.id + '</p><h1>' + round.level.name + '</h1>' +
+    '<header class="game-head">' + (lesson ? iconControl('lessons', 'Lernfahrten', 'book') : iconControl('game-levels', 'Levelübersicht', 'map')) +
+    '<div class="game-heading"><p>' + (lesson ? icon('book', 14) + ' Lernfahrt' : icon(district.icon, 14) + ' Level ' + round.level.id) +
+    '</p><h1>' + round.level.name + '</h1>' +
     '<div id="game-status" class="game-status"><span class="sr-only">Guthaben <b id="coin-balance"></b> Münzen</span>' +
     '<span class="sr-only bay-occupancy"></span><div class="passenger-progress">' + icon('users', 14) +
     '<strong><b id="boarded-number"></b><span> / ' + round.level.queue.length + '</span><span class="sr-only"> eingestiegen</span></strong>' +
-    '<div class="mini-progress" aria-hidden="true"><i></i></div></div></div></div>' + iconControl('pause', 'Pause', 'pause') + '</header>' +
+    '<div class="mini-progress" aria-hidden="true"><i></i></div></div></div>' +
+    (lesson ? '<div id="lesson-tip" class="lesson-tip" role="status"></div>' : '') + '</div>' + iconControl('pause', 'Pause', 'pause') + '</header>' +
     '<div class="game-foot"><div class="tools">' + iconControl('undo', 'Zurück', 'undo') + '</div>' +
     '<div id="field-note" class="field-note" role="status"></div>' +
     (round.state.groupsEnabled ? '<button class="group-guide" data-action="groups" type="button" aria-label="Reisegruppen erklären">' +
@@ -474,11 +480,19 @@ function mount(nextPage, { savePrevious = true } = {}) {
 function gameText() {
   if (feedback) return feedback
   if (round.state.boarding.length) return 'Fahrgäste gehen zu ihren Fahrzeugen.'
+  if (round.level.lesson) return 'Halte ein Fahrzeug gedrückt, um den Weg zu sehen.'
   if (!round.history.length && round.level.plannedPlaces > round.state.places) return round.level.plannedPlaces + ' Stellplätze empfohlen.'
   if (!round.history.length && round.level.gates?.length) return 'Voller Schlüsselbus öffnet seine Schranke.'
   if (!round.history.length && round.level.id === 2 && round.state.groupsEnabled) return 'Achte auf gleiche Kofferzeichen.'
   if (!round.history.length && round.level.id <= 4) return 'Freie Fläche halten für 2× Tempo.'
   return 'Dachpfeile zeigen die Ausfahrt.'
+}
+
+function updateLessonTip() {
+  const tip = document.querySelector('#lesson-tip')
+  if (!tip) return
+  const instruction = lessonInstruction(round.level, round.state)
+  if (tip.textContent !== instruction) tip.textContent = instruction
 }
 
 function updateGame(vehiclesChanged = true) {
@@ -496,6 +510,7 @@ function updateGame(vehiclesChanged = true) {
   document.querySelector('.bay-occupancy').textContent = state.parked.filter(Boolean).length + '/' + state.places + ' belegt'
   document.querySelector('#boarded-number').textContent = state.boarded
   document.querySelector('.passenger-progress .mini-progress i').style.width = state.boarded / level.queue.length * 100 + '%'
+  if (level.lesson) updateLessonTip()
   let route
   if (vehiclesChanged) {
     route = previewId != null && onBoard(state, previewId) ? previewId : undefined
@@ -524,7 +539,9 @@ function updateGame(vehiclesChanged = true) {
     const old = bays.children[index]
     if (old?.dataset.stamp === stamp) return
     let html
-    if (locked) {
+    if (locked && level.lesson) {
+      html = '<span aria-hidden="true"></span>'
+    } else if (locked) {
       const price = PLACE_PRICES[index - START_PLACES]
       html = '<button type="button" class="bay-lock" data-action="bays" data-slot="' + index +
         '" aria-label="Weiteren Stellplatz freischalten, ' + price +
@@ -611,7 +628,18 @@ function begin(id, resume = false) {
   const places = placesFor(player)
   const state = loadTraffic(level, run?.traffic, places) ?? createTraffic(level, places)
   const history = (run?.undo ?? []).map(item => loadTraffic(level, item, places)).filter(Boolean)
-  round = { level, state, history, helps: run?.helps ?? 0, wave: 0, uiClock: 0, farewells: new Map() }
+  beginRound(level, state, history, run?.helps)
+}
+
+function beginLesson(kind) {
+  const lesson = LESSONS.find(item => item.lesson === kind)
+  if (!lesson) return
+  if (page === 'game' && !round.level.lesson) persistRound()
+  beginRound(lesson, lessonTraffic(lesson))
+}
+
+function beginRound(level, state, history = [], helps = 0) {
+  round = { level, state, history, helps, wave: 0, uiClock: 0, farewells: new Map() }
   feedback = ''
   hintId = null
   blockedIds = []
@@ -626,6 +654,14 @@ function begin(id, resume = false) {
 function persistRound() {
   const player = profile()
   const { level, state, helps, history } = round
+  if (level.lesson) {
+    if (state.result === 'won' && !player.lessons[level.lesson]) {
+      player.lessons[level.lesson] = true
+      save()
+    }
+    lastSave = performance.now()
+    return
+  }
   if (state.result === 'won') {
     const score = helps === 0 ? 3 : helps <= 2 ? 2 : 1
     if (round.reward == null) round.reward = player.stars[level.id] ? 0 : LEVEL_COINS
@@ -724,7 +760,8 @@ function departureBanners(departures) {
 
 function handleTraffic(events) {
   const { state } = round
-  const places = Math.max(placesFor(profile()), state.parked.findLastIndex(Boolean) + 1)
+  if (round.level.lesson) updateLessonTip()
+  const places = round.level.lesson ? START_PLACES : Math.max(placesFor(profile()), state.parked.findLastIndex(Boolean) + 1)
   const placesChanged = places !== state.places
   state.places = places
   if (events.departures.length) {
@@ -850,7 +887,7 @@ function undo() {
   round.chain = 0
   round.lastDeparture = undefined
   round.farewells.clear()
-  round.state.places = Math.max(placesFor(profile()), round.state.parked.findLastIndex(Boolean) + 1)
+  round.state.places = round.level.lesson ? START_PLACES : Math.max(placesFor(profile()), round.state.parked.findLastIndex(Boolean) + 1)
   round.helps++
   hintId = null
   blockedIds = []
@@ -884,6 +921,7 @@ function findNext() {
 }
 
 function unlockBay() {
+  if (page === 'game' && round.level.lesson) return
   if (!buyPlace(profile())) return
   if (page === 'game') {
     const { state } = round
@@ -929,6 +967,18 @@ function titleBlock(name, body, glyph, tone = '') {
 }
 
 function dialogContent(type) {
+  if (type === 'lessons') {
+    return titleBlock('Lernfahrten', 'Drei kurze Rätsel zeigen dir die besonderen Busse und Fahrgäste.', 'book') +
+      '<div class="lesson-list">' + LESSONS.map(lesson => {
+        const district = DISTRICTS[lesson.district]
+        return '<button type="button" class="lesson-choice" data-action="lesson-pick" data-lesson="' + lesson.lesson +
+          '" style="--lesson-ink:' + district.ink + ';--lesson-color:' + district.color + '">' +
+          '<img src="' + themeArtUrl(district) + '" alt="" decoding="async"><div><strong>' + lesson.name +
+          '</strong><small>' + lesson.brief + '</small></div><span class="lesson-choice-icon" aria-hidden="true">' +
+          icon(profile().lessons[lesson.lesson] ? 'check' : lesson.icon, 20) + '</span>' +
+          (profile().lessons[lesson.lesson] ? '<span class="sr-only">Geschafft</span>' : '') + '</button>'
+      }).join('') + '</div>'
+  }
   if (type === 'profiles') {
     return titleBlock('Wer fährt heute?', 'Jedes Profil hat seine eigenen Level und Sterne.', 'users') +
       '<div class="profiles">' + data.profiles.map((player, index) => '<div class="profile-row' + (index === data.active ? ' selected' : '') +
@@ -983,18 +1033,28 @@ function dialogContent(type) {
   }
   if (type === 'pause') {
     const planned = round.level.plannedPlaces
+    const lesson = round.level.lesson
     return titleBlock('Pause', planned > round.state.places ? planned + ' Stellplätze für diese Fahrt empfohlen.' : 'Deine Fahrt wartet auf dich.', 'pause') + '<div class="dialog-buttons">' +
       control('resume', 'Weiterfahren', 'play', 'primary') + control('hint', 'Tipp', 'help') +
-      control('bays', 'Stellplätze', 'coins') + control('restart', 'Neu starten', 'reset') +
+      (lesson ? control('lessons', 'Lernfahrten', 'book') : control('bays', 'Stellplätze', 'coins')) + control('restart', 'Neu starten', 'reset') +
       control('settings', 'Einstellungen', 'settings') + control('rules', 'So geht’s', 'help') + control('home', 'Hauptmenü', 'home', 'quiet') + '</div>'
   }
   if (type === 'lost') {
+    const lesson = round.level.lesson
     return titleBlock('Kleiner Stau!', 'Die Bahnsteige sind voll. Gehe einen Zug zurück und probiere einen anderen Bus.', 'bus', 'peach') +
       '<div class="dialog-buttons">' + control('undo', 'Zug zurück', 'undo', 'primary') +
-      (profile().upgrades < PLACE_PRICES.length ? control('bays', 'Stellplatz freischalten', 'coins') : '') +
-      control('restart', 'Neu starten', 'reset') + control('levels', 'Levelübersicht', 'grid', 'quiet') + '</div>'
+      (!lesson && profile().upgrades < PLACE_PRICES.length ? control('bays', 'Stellplatz freischalten', 'coins') : '') +
+      control('restart', 'Neu starten', 'reset') +
+      (lesson ? control('lessons', 'Alle Lernfahrten', 'book', 'quiet') : control('levels', 'Levelübersicht', 'grid', 'quiet')) + '</div>'
   }
   if (type === 'won') {
+    const lesson = round.level.lesson
+    if (lesson) {
+      const next = LESSONS.find(item => item.id === round.level.id - 1)
+      return titleBlock('Lernfahrt geschafft!', round.level.brief, 'check', 'gold') +
+        '<div class="dialog-buttons">' + (next ? control('next', 'Nächste Lernfahrt', 'play', 'primary') : '') +
+        control('lessons', 'Alle Lernfahrten', 'book', next ? 'secondary' : 'primary') + control('restart', 'Noch einmal', 'reset', 'quiet') + '</div>'
+    }
     const last = round.level.id === LEVELS.length
     return titleBlock(last ? 'Alle Level geschafft!' : 'Hui, alle an Bord!', last ? 'Du hast die große Hui-Parade gemeistert.' :
       'Du hast alle Fahrgäste in die richtigen Busse gebracht.', 'sparkles', 'gold') +
@@ -1011,13 +1071,13 @@ function dialogContent(type) {
   }
   return titleBlock('So geht’s', 'Alle Fahrgäste sollen mitfahren.', 'help', 'gold') +
     '<ol class="dialog-steps"><li>Tippe auf ein Fahrzeug mit freier Ausfahrt. Solange Stellplätze frei sind, kannst du mehrere nacheinander losschicken. Der Dachpfeil zeigt seine Richtung. Schwarze Fahrzeuge zeigen ihre Farbe, sobald der Weg frei ist.</li>' +
-    '<li>Fahrgäste biegen vom unteren Rundlauf zu einem passenden freien Sitz ab.</li>' +
+    '<li>Fahrgäste biegen vom unteren Rundlauf zu einem passenden freien Sitz ab. Bei gleicher Farbe füllt sich zuerst das Fahrzeug mit weniger freien Plätzen.</li>' +
     '<li>Fahrgäste mit gleichem Kofferzeichen fahren zusammen. Halte im gleichen Abteil Platz für die ganze Reisegruppe frei.</li>' +
     '<li>Am Stellplatz steht, wie viele Fahrgäste fehlen. Für spätere Fahrten kannst du weitere Plätze mit Münzen freischalten.</li>' +
     '<li>Halte ein Fahrzeug gedrückt, um seine Ausfahrt und blockierende Fahrzeuge oder Schranken zu sehen.</li>' +
     '<li>Ein markierter Bus öffnet seine Schranke erst bei der Abfahrt. Zweifarbige Gelenkbusse fahren los, sobald beide Hälften voll sind.</li>' +
     '<li>Halte eine freie Stelle auf dem Spielfeld, um vorübergehend doppelt so schnell zu spielen.</li>' +
-    '<li>Bei Stau kannst du Züge zurücknehmen.</li></ol>'
+    '<li>Bei Stau kannst du Züge zurücknehmen.</li></ol><div class="dialog-buttons">' + control('lessons', 'Lernfahrten öffnen', 'book') + '</div>'
 }
 
 function openDialog(type) {
@@ -1029,7 +1089,7 @@ function openDialog(type) {
     backupRequest = undefined
   }
   syncActivity()
-  if (type === 'won') {
+  if (type === 'won' && !round.level.lesson) {
     const next = round.level.id + 1
     whenIdle(() => { if (modal === 'won') prepareLevel(next) })
   }
@@ -1058,9 +1118,18 @@ function dismiss() {
   } else if (modal === 'bays' && page === 'game' && round.state.result === 'lost') {
     openDialog('lost')
   } else if (modal === 'won' || modal === 'lost') {
+    if (round.level.lesson) return showLessons()
     closeDialog()
     mount('levels')
   } else closeDialog()
+}
+
+function showLessons() {
+  if (page === 'game' && round.level.lesson) {
+    closeDialog()
+    mount('home')
+  }
+  openDialog('lessons')
 }
 
 dialog.addEventListener('cancel', event => {
@@ -1215,6 +1284,12 @@ app.addEventListener('click', event => {
     case 'transfer':
       openDialog(action)
       break
+    case 'lessons':
+      showLessons()
+      break
+    case 'lesson-pick':
+      beginLesson(button.dataset.lesson)
+      break
     case 'export-save':
       exportSave()
       break
@@ -1237,10 +1312,12 @@ app.addEventListener('click', event => {
       mount(page)
       break
     case 'restart':
-      begin(round.level.id)
+      if (round.level.lesson) beginLesson(round.level.lesson)
+      else begin(round.level.id)
       break
     case 'next':
-      begin(round.level.id + 1)
+      if (round.level.lesson) beginLesson(LESSONS.find(item => item.id === round.level.id - 1)?.lesson)
+      else begin(round.level.id + 1)
       break
     case 'undo':
       undo()

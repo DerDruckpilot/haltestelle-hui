@@ -1,10 +1,11 @@
 import {
-  BoxGeometry, Color, CylinderGeometry, Group, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, SphereGeometry,
+  BoxGeometry, CircleGeometry, Color, CylinderGeometry, Group, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, SphereGeometry,
 } from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { COLORS, MYSTERY_INK, VEHICLES } from './game.js'
 import { finish } from './finishes.js'
+import { DISTRICT_VEHICLES, dressVehicle } from './district-vehicles.js'
 
 const vehicleForms = new Map()
 const paint = new Map()
@@ -16,19 +17,21 @@ const fixedInks = {
 }
 
 function vehicleMaterial(name, index) {
-  const key = fixedInks[name] ? name : name + ':' + index
+  const trim = name.startsWith('trim:')
+  const fixed = trim ? [DISTRICT_VEHICLES[+name.slice(5)].trim, .31] : fixedInks[name]
+  const key = fixed ? name : name + ':' + index
   if (paint.has(key)) return paint.get(key)
   const main = new Color((COLORS[index] ?? MYSTERY_INK).hex)
   const highlight = main.clone().lerp(new Color('#fff2ce'), .095)
-  const [color, roughness] = fixedInks[name] ?? [
+  const [color, roughness] = fixed ?? [
     name === 'roof' ? highlight : name === 'lip' ? main.clone().multiplyScalar(.72) : main, .27,
   ]
-  const metals = name === 'chrome' || name === 'hub'
+  const metals = name === 'chrome' || name === 'hub' || trim
   const surface = { color, roughness, metalness: metals ? .46 : .11 }
-  const material = fixedInks[name] && name !== 'glass'
+  const material = fixed && name !== 'glass'
     ? new MeshStandardMaterial(surface)
     : new MeshPhysicalMaterial({ ...surface, clearcoat: .63, clearcoatRoughness: .14 })
-  if (!fixedInks[name]) {
+  if (!fixed) {
     material.userData.instanceStyle = name
     material.map = material.bumpMap = finish('karosserie')
     material.bumpScale = .011
@@ -62,20 +65,30 @@ function modelParts(unit = { x: 1, y: 1, z: 1 }, split = false) {
     shape.scale(sx * unit.x, sy * unit.y, sz * Math.min(unit.z, unit.x * 1.15))
     add(name, shape, x, y, z)
   }
+  const port = (name, x, y, z, radius, depth) => {
+    const shape = new CircleGeometry(1, 12)
+    shape.rotateY(Math.sign(x) * Math.PI / 2)
+    shape.scale(unit.x, radius * unit.y, depth * unit.z)
+    add(name, shape, x, y, z)
+  }
   const pack = () => [...pieces].map(([name, collection]) => {
     const merged = mergeGeometries(collection)
     collection.forEach(shape => shape.dispose())
     return [name, merged]
   })
-  return { box, bulb, add, pack }
+  return { box, bulb, port, add, pack }
 }
 
-function vehicleForm(type) {
-  if (vehicleForms.has(type)) return vehicleForms.get(type)
+function vehicleForm(type, district) {
+  const key = district + ':' + type
+  if (vehicleForms.has(key)) return vehicleForms.get(key)
+  const design = DISTRICT_VEHICLES[district]
+  const trim = 'trim:' + district
   const { length, width, height } = VEHICLES[type]
   // Build each solid in physical dimensions before beveling it. A long bus
   // has a longer body, while its wheels and the curvature of its edges stay round.
-  const { box, bulb, add, pack } = modelParts({ x: width, y: height, z: length }, type === 'articulated')
+  const parts = modelParts({ x: width, y: height, z: length }, type === 'articulated')
+  const { box, bulb, port, add, pack } = parts
   const car = type === 'car'
   const articulated = type === 'articulated'
   const bus = type === 'bus' || articulated
@@ -88,8 +101,8 @@ function vehicleForm(type) {
     for (const z of [-.278, .277]) {
       box('lip', .95, .27, .43, 0, .32, z, .11)
       box('body', 1, .53, .43, 0, .58, z, .115)
-      box('body', .91, .40, .40, 0, .776, z, .10)
-      box('roof', .89, .16, .38, 0, .913, z, .068)
+      box('body', design.cabin, .40, .40, 0, .776, z, design.bevel)
+      box('roof', design.cabin - .02, .16, .38, 0, .913, z, Math.min(.087, design.bevel))
     }
     for (const z of [-.069, -.030, .009, .048, .087]) {
       box('seal', .84, .68, .021, 0, .61, z, .076)
@@ -97,8 +110,8 @@ function vehicleForm(type) {
   } else {
     box('lip', .95, .27, .98, 0, .32, 0, .121)
     box('body', 1, car ? .36 : .49, .99, 0, car ? .50 : .55, 0, .143)
-    box('body', .91, car ? .31 : .40, roofDepth, 0, car ? .769 : .779, roofCenter, .13)
-    box('roof', .89, car ? .12 : .16, roofDepth * .97, 0, car ? .92 : .913, roofCenter, .074)
+    box('body', design.cabin, car ? .31 : .40, roofDepth, 0, car ? .769 : .779, roofCenter, design.bevel)
+    box('roof', design.cabin - .02, car ? .12 : .16, roofDepth * .97, 0, car ? .92 : .913, roofCenter, Math.min(.087, design.bevel))
   }
   if (car) {
     box('roof', .89, .140, .23, 0, .646, -.350, .066)
@@ -117,16 +130,23 @@ function vehicleForm(type) {
   for (const sign of [-1, 1]) {
     box('seal', .245, .016, .022, sign * .14, windshieldY - .068, front - .038, .008, 0, sign * .12)
   }
-  const panes = articulated ? 7 : bus ? 5 : car ? 2 : 3
-  for (const x of [-.459, .459]) {
+  const panes = (articulated ? 7 : bus ? 5 : car ? 2 : 3) - Number(!car && design.windows === 'wide')
+  const windowX = design.cabin * .5 + .008
+  for (const x of [-windowX, windowX]) {
     const sign = Math.sign(x)
     const rowDepth = roofDepth * .88
     for (let i = 0; i < panes; i++) {
       const z = roofCenter + rowDepth * ((i + .5) / panes - .5)
       if (articulated && Math.abs(z) < .145) continue
-      box('seal', .036, .239, rowDepth / panes - .009, x, .742, z, .019)
-      box('glass', .045, .189, rowDepth / panes - .033, x, .751, z, .017)
-      box('tint', .056, .021, rowDepth / panes - .062, x, .813, z, .008)
+      if (design.windows === 'port') {
+        const diameter = Math.min(rowDepth / panes * .46, height * .128 / length)
+        port(trim, x + sign * .017, .754, z, .138, diameter)
+        port('glass', x + sign * .028, .754, z, .103, diameter * .75)
+      } else {
+        box('seal', .036, .239, rowDepth / panes - .009, x, .742, z, .019)
+        box('glass', .045, .189, rowDepth / panes - .033, x, .751, z, .017)
+        box('tint', .056, .021, rowDepth / panes - .062, x, .813, z, .008)
+      }
     }
     const doorZ = car ? -.028 : -.245
     box('seal', .012, .187, .008, sign * .500, .497, doorZ, .005)
@@ -136,8 +156,8 @@ function vehicleForm(type) {
       box('chrome', .015, .016, bus ? .146 : .284, sign * .504, .547, doorZ + .171, .007)
       box('roof', .018, .035, .83, sign * .495, .591, -.005, .008)
     }
-    box('lip', .029, .040, .73, x * 1.077, .403, .018, .012)
-    box('chrome', .013, .014, .65, x * 1.097, .449, .031, .006)
+    box('lip', .029, .040, .73, sign * .494, .403, .018, .012)
+    box('chrome', .013, .014, .65, sign * .504, .449, .031, .006)
     if (bus) {
       for (let i = 0; i < 4; i++) box('seal', .018, .014, .15, sign * .500, .491 + .025 * i, .344, .006)
     }
@@ -172,7 +192,7 @@ function vehicleForm(type) {
       add('tireWall', wall, side * .508, .218, axle)
       const hub = new CylinderGeometry(radius * .53, radius * .53, width * .024, 12)
       hub.rotateZ(Math.PI / 2)
-      add('hub', hub, side * .527, .216, axle)
+      add(design.style === 'clock' ? trim : 'hub', hub, side * .527, .216, axle)
       bulb('seal', side * .544, .216, axle, .018, radius * .29 / height, radius * .29 / (width * 1.15))
     }
   }
@@ -191,24 +211,29 @@ function vehicleForm(type) {
   } else {
     box('chrome', .075, .014, .036, 0, .728, -.410, .009)
   }
+  const lowDetail = (name, w, h, d, x, y, z, bevel, tilt, roll) =>
+    box(name, w, h, d, x, y, z, Math.min(bevel, .027), tilt, roll)
+  dressVehicle(design, trim, { box: lowDetail, bulb }, { roofDepth, articulated })
   const result = pack()
-  vehicleForms.set(type, result)
+  vehicleForms.set(key, result)
   return result
 }
 
-export function warmVehicleForms(types) {
-  for (const type of types) vehicleForm(type)
+export function warmVehicleForms(types, district) {
+  for (const type of types) vehicleForm(type, district)
 }
 
-export function toyVehicle(type, color, scale, backColor = color) {
+export function toyVehicle(type, color, scale, district, backColor = color) {
   const root = new Group()
   root.scale.setScalar(scale)
-  for (const [name, shape] of vehicleForm(type)) {
+  for (const [name, shape] of vehicleForm(type, district)) {
     const back = name.endsWith(':back')
     root.add(new Mesh(shape, vehicleMaterial(back ? name.slice(0, -5) : name, back ? backColor : color)))
   }
   return root
 }
+
+export const PASSENGER_SHOULDER = [.30, 1.21, 0]
 
 export function passengerForm() {
   const { bulb, pack } = modelParts()
@@ -222,12 +247,23 @@ export function passengerForm() {
   for (const side of [-1, 1]) {
     bulb('pants', side * .134, .397, .015, .119, .275, .127)
     bulb('shoe', side * .136, .127, -.047, .127, .114, .179)
-    bulb('shirt', side * .317, 1.037, .005, .127, .245, .128)
-    bulb('skin', side * .356, .85, -.022, .102, .137, .105)
+    if (side === -1) {
+      bulb('shirt', -.317, 1.037, .005, .127, .245, .128)
+      bulb('skin', -.356, .85, -.022, .102, .137, .105)
+    }
     bulb('skin', side * .239, 1.542, -.01, .056, .091, .074)
     bulb('hair', side * .083, 1.557, -.230, .024, .025, .013)
     bulb('detail', side * .163, 1.069, -.170, .029, .195, .026)
     bulb('detail', side * .136, .085, -.136, .101, .029, .109)
   }
-  return Object.fromEntries(pack())
+  bulb('sleeve', .017, -.173, .005, .127, .245, .128)
+  bulb('hand', .056, -.36, -.022, .102, .137, .105)
+  bulb('watch', .056, -.29, -.095, .085, .042, .038)
+  const forms = Object.fromEntries(pack())
+  for (const [body, arm] of [['shirt', 'sleeve'], ['skin', 'hand']]) {
+    const rest = forms[arm].clone().translate(...PASSENGER_SHOULDER)
+    forms[body + 'Rest'] = mergeGeometries([forms[body], rest])
+    rest.dispose()
+  }
+  return forms
 }

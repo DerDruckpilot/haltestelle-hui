@@ -4,6 +4,8 @@ import { blockers, busSections, closedGate, DISTRICTS, getLevel, LEVELS, mystery
 import { balance, buyPlace, defaults, makeBackup, nextLevel, placesFor, readBackup, readData, writeData } from '../src/storage.js'
 import { copyTraffic, createTraffic, dispatch, freeBay, loadTraffic, serializeTraffic, settleTraffic, tickTraffic, trafficHint } from '../src/traffic.js'
 import { APRON_EDGE, BAY_COUNT, BAY_DOOR_Z, BOARDING_SPEED, FEEDER_SPEED, LOT_REAR, RING_LANES, RING_SIZE, ROUTE_VERSION, TERMINAL, boardingPath, canBoard, enteringPath, feederWalk, pathOf, projectGround, ringBoundary, ringPosition, sceneBounds } from '../src/walkway.js'
+import { LESSONS, lessonTraffic } from '../src/lessons.js'
+import { DISTRICT_VEHICLES } from '../src/district-vehicles.js'
 
 test('all 60 levels can be won with the planned spaces while people circulate and refill from both sides', () => {
   assert.equal(LEVELS.length, 60)
@@ -88,6 +90,76 @@ test('a travel group rejects a full pair of seats, books the same section and bo
   const legacy = serializeTraffic(createTraffic(level))
   delete legacy.groupsEnabled
   assert.equal(loadTraffic(level, legacy, 3).groupsEnabled, false)
+})
+
+test('the ready matching vehicle with the least room gets the first passenger in both traffic modes', () => {
+  const level = {
+    count: 3, district: 0, queue: [0],
+    buses: [{ id: 0, seats: 8, color: 0 }, { id: 1, seats: 8, color: 0 }, { id: 2, seats: 8, color: 0 }],
+  }
+  const state = createTraffic(level)
+  state.parked[0] = { id: 0, left: 5, reserved: 0, arriving: false }
+  state.parked[1] = { id: 1, left: 2, reserved: 0, arriving: false }
+  state.parked[2] = { id: 2, left: 1, reserved: 0, arriving: true }
+  const reduced = copyTraffic(state)
+  reduced.parked[2] = null
+  tickTraffic(level, state, .02)
+  assert.equal(state.boarding[0].slot, 1)
+  settleTraffic(level, reduced)
+  assert.equal(reduced.parked[1].left, 1)
+  assert.equal(reduced.parked[0].left, 5)
+})
+
+test('a group needs space in one matching section and compares free space across entire vehicles', () => {
+  const group = { mark: 0, members: [0, 1, 2] }
+  const level = {
+    count: 3, district: 0, queue: [0, 0, 0], groups: new Map(group.members.map(id => [id, group])),
+    buses: [{ id: 0, color: 0, seats: 36, sections: [{ color: 0, seats: 18 }, { color: 1, seats: 18 }] },
+      { id: 1, seats: 8, color: 0 }, { id: 2, seats: 8, color: 0 }],
+  }
+  const state = createTraffic(level)
+  state.parked[0] = {
+    id: 0, left: 12, reserved: 0, arriving: false, leftBySection: [4, 8], reservedBySection: [0, 0],
+  }
+  state.parked[1] = { id: 1, left: 2, reserved: 0, arriving: false }
+  state.parked[2] = { id: 2, left: 6, reserved: 0, arriving: false }
+  tickTraffic(level, state, .02)
+  assert.deepEqual(state.boarding.map(walk => walk.slot), [2, 2, 2])
+})
+
+test('the three short lessons use the campaign mechanics and can each be fully played', () => {
+  for (const lesson of LESSONS) {
+    const state = lessonTraffic(lesson)
+    const first = onBoard(state, 0) ? 0 : 1
+    assert.ok(lesson.count >= 4 && lesson.count <= 6)
+    if (lesson.lesson === 'gate') assert.equal(dispatch(lesson, copyTraffic(state), 1).reason, 'gate')
+    if (lesson.lesson === 'group') {
+      tickTraffic(lesson, state, .02)
+      assert.equal(state.parked[0].left, 2)
+      assert.equal(state.boarding.length, 0)
+    }
+    if (lesson.lesson === 'split') {
+      const preview = copyTraffic(state)
+      dispatch(lesson, preview, 0)
+      settleTraffic(lesson, preview)
+      assert.deepEqual(preview.parked[0].leftBySection, [0, 18])
+    }
+    let turn = first
+    for (let tick = 0; tick < 2400 && state.result === 'playing'; tick++) {
+      if (turn < lesson.count && tick % 16 === 0 && freeBay(state) >= 0) {
+        const result = dispatch(lesson, state, turn)
+        if (result.slot != null) {
+          state.parked[result.slot].arriving = false
+          turn++
+        }
+      }
+      tickTraffic(lesson, state, .075)
+    }
+    assert.equal(state.result, 'won', lesson.lesson)
+    assert.equal(state.boarded, lesson.queue.length)
+  }
+  assert.equal(DISTRICT_VEHICLES.length, DISTRICTS.length)
+  assert.equal(new Set(DISTRICT_VEHICLES.map(design => design.style)).size, DISTRICTS.length)
 })
 
 test('a backup round trip preserves all three profiles, optional settings and the unfinished round', () => {
